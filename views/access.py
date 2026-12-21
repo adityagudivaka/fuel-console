@@ -2,15 +2,14 @@
 import pandas as pd
 import streamlit as st
 
-from core import auth, config, data, db, ui
+from core import auth, config, db, ui
 
 
 def render():
     if auth.current_user().get("role") != "admin":
         st.error("Admins only.")
         return
-    m = data.master()
-    ui.header("Access Control", "Choose which pages each role can see", m["station"].get("name", ""))
+    ui.header("Access Control", "Choose which pages each role can see")
     st.info("Admins always see everything. Users & Logins and Access Control are admin-only and cannot be delegated.",
             icon="🔐")
     perms = auth.permissions()
@@ -40,12 +39,12 @@ def render():
     for p in config.PAGES:
         if p.get("admin_only"):
             rows.append({"Page": f"{p['icon']} {p['label']}", "Admin": "✅", "Manager": "🔒", "Pump boy": "🔒"})
-    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
 
-    st.markdown("#### Recent security events")
-    ev = db.client().collection("audit_log").order_by("ts", direction="DESCENDING").limit(25).stream()
-    log = [e.to_dict() for e in ev]
+    st.markdown("#### Recent activity in this firm")
+    log = db.recent("audit_log", "ts", 40)
     if log:
-        st.dataframe(pd.DataFrame([{"When (UTC)": l.get("ts", "")[:19].replace("T", " "), "User": l.get("actor"),
-                                    "Action": l.get("action"), "Detail": l.get("detail")} for l in log]),
-                     hide_index=True, use_container_width=True)
+        df = pd.DataFrame([{"When (UTC)": str(x.get("ts", ""))[:19].replace("T", " "), "User": x.get("actor"),
+                            "Action": x.get("action"), "Detail": x.get("detail")} for x in log])
+        st.dataframe(df, hide_index=True, width="stretch")
+        ui.export_buttons("audit_exp", "Audit log", df)

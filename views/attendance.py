@@ -45,7 +45,7 @@ def render():
             for c in cols.values():
                 cfg[c] = st.column_config.SelectboxColumn(c, options=["P", "H", "L"], width="small")
             ver = st.session_state.get("att_ver", 0)
-            edited = st.data_editor(pd.DataFrame(recs), hide_index=True, use_container_width=True,
+            edited = st.data_editor(pd.DataFrame(recs), hide_index=True, width='stretch',
                                     column_config=cfg, key=f"att_{mk}_{ver}")
             c1, c2, _ = st.columns([1, 2, 3])
             if c1.button("💾 Save attendance", type="primary", key="att_save"):
@@ -85,7 +85,7 @@ def render():
                 "Staff": p["name"], "Salary ₹": p["salary"], "Day rate ₹": p["dayRate"], "Pay days": p["payDays"],
                 "Half": p["half"], "Leave": p["leave"], "OT hrs": p["ot"], "OT pay ₹": p["otPay"],
                 "Gross ₹": p["gross"], "Advances ₹": p["adv"], "Recovery ₹": p["recovery"], "Net payable ₹": p["net"]}
-                for p in pay]), hide_index=True, use_container_width=True)
+                for p in pay]), hide_index=True, width='stretch')
         else:
             ui.empty("No payroll data yet.")
 

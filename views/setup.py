@@ -3,7 +3,7 @@ import json
 
 import streamlit as st
 
-from core import auth, data, db, ui, util
+from core import auth, branding, data, db, ui, util
 from core.util import fmt, num, rupee
 
 
@@ -35,6 +35,8 @@ def render():
                     db.audit("station_updated")
                     st.toast("Saved", icon="✅")
                     st.rerun()
+        if role == "admin":
+            _logo_panel()
 
     with T[1]:
         st.caption("Two fuel products are supported (MS and HSD). Price here is the base price used until a dated "
@@ -118,9 +120,44 @@ def render():
                     "fuel_purchases", "expenses", "tanker", "cash_bank"]
             if st.button("Prepare backup file", key="bk_prep"):
                 dump = {c: db.list_docs(c) for c in cols}
-                dump["app_config"] = {n: db.get_config(n) for n in ("station", "settings", "expense_categories")}
-                st.session_state["bk_blob"] = json.dumps(dump, indent=1, default=str)
+                dump["app_config"] = {n: db.get_config(n) for n in
+                                      ("station", "settings", "expense_categories", "permissions", "branding")}
+                dump["_meta"] = {"firm_id": db.current_firm_id(), "exported_at": util.now_utc_iso()}
+                st.session_state["bk_blob"] = (db.current_firm_id(), json.dumps(dump, indent=1, default=str))
                 db.audit("backup_exported")
-            if st.session_state.get("bk_blob"):
-                st.download_button("⬇ Download backup (JSON)", st.session_state["bk_blob"],
-                                   file_name=f"afs_backup_{util.today_iso()}.json", mime="application/json")
+            blob = st.session_state.get("bk_blob")
+            if blob and blob[0] == db.current_firm_id():
+                st.download_button("⬇ Download backup (JSON)", blob[1], on_click="ignore",
+                                   file_name=f"afs_backup_{db.current_firm_id()}_{util.today_iso()}.json",
+                                   mime="application/json")
+
+
+def _logo_panel():
+    st.divider()
+    st.markdown("**Firm logo** — shown in the top bar and sidebar for everyone in this firm.")
+    cur = db.get_config("branding", {})
+    c1, c2 = st.columns([1, 3])
+    logo = ui.logo_bytes(cur)
+    if logo:
+        c1.image(logo, width=96)
+    else:
+        c1.caption("No logo yet")
+    ver = st.session_state.get("logo_ver", 0)
+    up = c2.file_uploader("Upload PNG / JPG / WEBP (max 2 MB, resized to 256 px)",
+                          type=["png", "jpg", "jpeg", "webp"], key=f"logo_up_{ver}")
+    b1, b2, _ = c2.columns([1, 1, 2])
+    if b1.button("💾 Save logo", type="primary", disabled=up is None, key="logo_save"):
+        try:
+            rec = branding.process_logo(up.getvalue())
+        except ValueError as e:
+            st.error(str(e))
+        else:
+            db.set_config("branding", rec, merge=False)
+            db.audit("logo_updated", f"{rec['w']}x{rec['h']}")
+            st.session_state["logo_ver"] = ver + 1
+            st.toast("Logo saved", icon="✅")
+            st.rerun()
+    if logo and b2.button("Remove logo", key="logo_rm"):
+        db.set_config("branding", {}, merge=False)
+        db.audit("logo_removed")
+        st.rerun()

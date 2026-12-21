@@ -1,57 +1,83 @@
-# Database structure — Cloud Firestore
+# Database structure — Cloud Firestore (multi-firm)
 
-All access is **server-side** (Firebase Admin SDK from Streamlit). `firestore.rules` denies every
-direct browser/phone access. Every document written by the app also carries
+All access is **server-side** (Firebase Admin SDK from Streamlit / the cron script). `firestore.rules`
+denies every direct browser or phone access. Every document the app writes carries
 `created_at / created_by` (and `updated_at / updated_by` on edits). Dates are ISO strings
-`YYYY-MM-DD` (IST business dates); timestamps are UTC ISO strings. `id` below = Firestore document ID.
+`YYYY-MM-DD` (IST business dates). Timestamps are UTC ISO strings. `id` = Firestore document ID.
 
 ```
 Firestore
-├── users/{username}                 ← logins
-├── app_config/
-│   ├── station                      ← station details
-│   ├── settings                     ← opening cash, oil margin %, payroll settings
-│   ├── expense_categories           ← {items:[...]}
-│   └── permissions                  ← which pages each role can open
-├── products/{MS|HSD}                ← master
-├── nozzles/{auto}                   ← master (pump/nozzle map)
-├── staff/{auto}                     ← master
-├── customers/{auto}                 ← master (credit customers)
-├── oils/{auto}                      ← master (engine-oil products + opening stock)
-├── compliance/{auto}                ← licence register
-├── price_log/{auto}                 ← fuel SELLING prices (changes often)
-├── fuel_margins/{auto}              ← dealer MARGINS (changes rarely)   ← NEW
-├── daily_sales/{auto}               ← one doc per nozzle line of a settlement
-├── credit/{auto}                    ← customer credit ledger
-├── fuel_stock/{auto}                ← tank dips (recon)
-├── fuel_purchases/{auto}            ← tanker decantation
-├── cash_bank/{auto}                 ← daily cash & bank
-├── oil_sales/{auto}   oil_purchases/{auto}
-├── expenses/{auto}    tanker/{auto}
-├── attendance/{YYYY-MM_staffId}     ← one doc per staff per month
-├── advances/{auto}                  ← salary advances
-└── audit_log/{auto}                 ← append-only security / activity trail
+├── firms/{firm_id}                       ← firm record  (PLATFORM)
+│   └── <every business collection below> ← ALL data of that firm lives here
+│       ├── app_config/{station|settings|expense_categories|permissions|branding|notify}
+│       ├── products/{MS|HSD}   nozzles/   staff/   customers/   oils/   compliance/
+│       ├── price_log/          fuel_margins/
+│       ├── daily_sales/        credit/    oil_sales/   oil_purchases/
+│       ├── fuel_stock/         fuel_purchases/          cash_bank/
+│       ├── expenses/           tanker/    attendance/{YYYY-MM_staffId}   advances/
+│       └── audit_log/                    ← firm activity trail
+├── users/{username}                      ← all logins  (PLATFORM)
+├── sessions/{sha256(token)}              ← "stay signed in" sessions  (PLATFORM)
+└── platform_audit/{auto}                 ← sign-ins, lockouts, firm/user admin  (PLATFORM)
 ```
+
+## Firm isolation rules (enforced in `core/db.py`)
+* Firm-scoped functions (`list_docs`, `get_doc`, `add_doc`, `set_doc`, `update_doc`, `delete_doc`,
+  `get_config`, `set_config`, `batch`, `audit` …) take **no firm argument**. The firm id is read from the
+  signed-in user's server-side session (`st.session_state["user"]["firm_id"]`).
+* That firm id is passed explicitly into every cached reader, so it is part of every cache key.
+* The super admin has `firm_id = null`; any firm-scoped call made as super admin raises `PermissionError`.
+* Collection names are validated (`^[a-z][a-z0-9_]{1,39}$`). Platform collection names are rejected inside a firm.
+* Platform collections are reachable only through `db.platform(name)` and the firm/user/session helpers.
+* The only code that names a firm explicitly is the super-admin firm management (`core/bootstrap.py`)
+  and the nightly summary job (`scripts/daily_summary.py`), which loops over firms.
+
+## firms/{firm_id}
+`firm_id`: 3–30 chars, `a-z 0-9 -` (e.g. `aditya-fs`).
+
+| field | type | notes |
+|---|---|---|
+| name | string | shown in the top brand bar |
+| short | string | short label |
+| omc | string | e.g. `IOCL` |
+| active | bool | `false` = suspended: its users cannot sign in and their sessions are revoked |
 
 ## users/{username}
 | field | type | notes |
 |---|---|---|
 | name | string | display name |
-| role | string | `admin` \| `manager` \| `pump_boy` |
-| staff_id | string\|null | `staff` doc id — **required for pump_boy** (locks the pump-boy name on sales) |
-| password_hash | string | bcrypt (cost 12). Never returned to the UI |
-| active | bool | disabled accounts cannot log in; re-checked every 5 min for live sessions |
+| role | string | `super_admin` \| `admin` \| `manager` \| `pump_boy` |
+| firm_id | string\|null | null only for `super_admin` |
+| staff_id | string\|null | `staff` doc id; **required for pump_boy** (locks the pump-boy name on sales) |
+| password_hash | string | bcrypt. Never returned to the UI |
+| active | bool | disabled accounts cannot sign in; their sessions are revoked |
 | failed_count | int | consecutive failures |
-| locked_until | string\|null | UTC time; set for 15 min after 5 failures |
+| locked_until | string\|null | UTC; set for 15 min after 5 failures |
 | last_login | string | UTC |
+| theme | string\|null | `dark` / `light` preference |
 
-## app_config
+## sessions/{sha256(token)}
+The browser holds only the random token (cookie `afs_sid`, SameSite=Strict, Secure on https).
+The database stores only its SHA-256 hash.
+
+| field | notes |
+|---|---|
+| username, firm_id | owner |
+| remember | bool — 7-day session if true, otherwise 12 h |
+| ua | hash of the browser user-agent; a mismatch rejects the session |
+| created_at, expires_at | UTC |
+
+Sessions are deleted on sign-out, password reset, user disable, firm suspend and firm delete.
+
+## app_config (per firm)
 * **station** `{name, dealer, omc, code, gstin, address}`
-* **settings** `{openingCash:number, oilMarginPct:number, payroll:{standardDays, otRate, hoursPerDay}}`
+* **settings** `{openingCash, oilMarginPct, payroll:{standardDays, otRate, hoursPerDay}}`
 * **expense_categories** `{items:[string]}`
-* **permissions** `{manager:{pages:[pageId], can_delete:bool}, pump_boy:{pages:[pageId], can_delete:bool}}`
-  Page IDs: `dashboard sales prices stock purchases cash credit oils expenses tanker attendance compliance setup`
-  (`users` and `access` are admin-only and can never be delegated; admin is hard-wired to all pages).
+* **permissions** `{manager:{pages:[pageId], can_delete:bool}, pump_boy:{pages:[pageId], can_delete:bool}}`.
+  Page IDs: `dashboard summary sales prices stock purchases cash credit oils expenses tanker attendance compliance setup`.
+  `users` and `access` are admin-only and can never be delegated. The admin always has every page.
+* **branding** `{b64, mime:"image/png", w, h}`: the firm logo, re-encoded as PNG and downscaled to ≤256 px (≤2 MB upload).
+* **notify** `{emails:"a@x, b@y", phones:"+9198…", auto_email:bool, auto_whatsapp:bool}`: daily-summary recipients.
 
 ## Master data
 | collection | fields |
@@ -60,49 +86,55 @@ Firestore
 | nozzles | dispenser, nozzle, product |
 | staff | name, role, salary, phone, status `Active/Left`, joinDate |
 | customers | name, type, opening, limit, phone |
-| oils | name, price, qty (opening stock) |
+| oils | name, price (selling), **cost** (purchase price, used for the oil margin), qty (opening stock) |
 | compliance | item, authority, number, issue, expiry |
 
-## Rate logs (separate on purpose)
+## Rate logs (kept separate on purpose)
 | collection | fields | rule |
 |---|---|---|
-| price_log | date, ms, hsd | rate for a sale = latest row with `date ≤ sale date`; falls back to `products.price` |
-| fuel_margins | date, ms, hsd, note | margin for a sale = latest row with `date ≤ sale date`; before first row → earliest row |
+| price_log | date, ms, hsd | the rate for a sale is the latest row with `date ≤ sale date`; falls back to `products.price` |
+| fuel_margins | date, ms, hsd, note | the margin for a sale is the latest row with `date ≤ sale date`; before the first row, the earliest row |
 
-## daily_sales  (one doc per nozzle line)
+## daily_sales: one doc per nozzle line of a settlement
 | field | type | notes |
 |---|---|---|
-| date | string | indexed (range queries) |
-| boy / staff_id | string | pump boy name + staff doc id |
-| pump | string | `"M1 N1"` = dispenser + nozzle → drives **nozzle-wise dashboard** |
+| date | string | range-queried |
+| boy / staff_id | string | pump-boy name and staff doc id |
+| pump | string | `"M1 N1"` = dispenser + nozzle (drives the nozzle-wise dashboard) |
 | prod | string | `MS` / `HSD` |
-| open, close, test | number | readings and testing litres |
-| bpe, ppe, ptm, ong | number | digital collections — stored on the **first** line of a settlement |
-| cr, exp | number | total credit and other expenses — first line only |
+| open, close, test | number | readings and testing litres (`test ≤ close − open` is enforced) |
 | settlement_id | string | groups the lines of one pump-boy shift |
+| carrier | bool | `true` on exactly one line per settlement, which holds the settlement-level money below |
+| bpe, ppe, ptm, ong | number | digital collections (carrier only) |
+| exp | number | expenses paid from the cash (carrier only) |
+| cr | number | total credit = sum of linked `credit.given` + `ocr` (carrier only, kept in sync automatically) |
+| ocr | number | credit entered as a lump sum without a customer line (legacy/other) |
+| oil | number | value of linked `oil_sales` (carrier only, kept in sync automatically) |
 | entered_by | string | username |
 
-Computed at read time (never stored): net litres, rate, net ₹, digital, cash given.
-Because `cash = amount − test₹ − digital − credit − expenses` is additive, the sum over a settlement's lines is exact.
+Computed at read time (never stored): net litres, rate, amount, digital, cash to hand over.
+Because `cash = amount − testing₹ − digital − credit + oil − expenses` is additive, summing a settlement's lines is exact.
+
+**Consistency:** every change to a settlement, or to a credit/oil row linked to one (`settlement_id` set),
+goes through `core/settlement.py` (`plan_*`). That module returns one batch that edits or deletes the row
+**and** re-computes the carrier's `cr` / `oil`. Deleting the carrier line moves the carrier fields to the
+next line. Deleting the last line also deletes the linked credit and oil rows.
 
 ## Other transactional collections
 | collection | fields |
 |---|---|
 | credit | date, customer, particulars, given, paid, mode, settlement_id? |
+| oil_sales | date, name, qty, value, settlement_id? |
+| oil_purchases | date, name, qty, value (valued at cost when set) |
 | fuel_stock | date, product, openingDip?, physicalDip?, remarks |
 | fuel_purchases | date, invoiceNo, product, invoiceQty, rate, dipBefore?, dipAfter?, received, density?, temp?, remarks |
 | cash_bank | date, cashRecd, bpe, ppe, gpay, ptm, ong, card, adj, deposited |
-| oil_sales / oil_purchases | date, name, qty, value |
 | expenses | date, category, description, amount, mode `Cash/Bank/UPI`, paidTo |
 | tanker | date, depot, product, qty, freight, vehicle, remarks |
+| attendance/{YYYY-MM_staffId} | month, staff_id, marks (P / H / L per day), ot, recovery |
 | advances | date, staff_id, amount |
-| attendance (id `2026-12_<staffId>`) | month, staff_id, marks `{ "1":"P", "2":"H", "3":"L" … }`, ot, recovery |
-| audit_log | ts, actor, action, detail |
+| audit_log | ts, actor, action, detail (append-only; `platform_audit` has the same fields plus firm_id) |
 
 ## Indexes
-Only single-field range filters on `date` are used, so **no composite indexes are required**
-(Firestore creates single-field indexes automatically).
-
-## Cost / scale note
-A single station writes a few hundred small documents a day — comfortably inside the Firestore free tier.
-Reads are cached for 45 s and dashboards read at most the last 15 months of `daily_sales`.
+All queries are single-field (`date` ranges, `settlement_id ==`, `ts` order), which Firestore indexes automatically.
+If the console reports *"The query requires an index"*, open the link in the error message to create it.

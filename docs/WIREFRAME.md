@@ -1,27 +1,40 @@
-# Wireframes — Aditya Filling Station Operations Console
+# Wireframes — Multi-firm Fuel Station Operations Console
 
 Legend: `[ ]` button · `( )` choice · `▼` dropdown · `▓` chart · `🔒` hidden for that role
 
 ## 0. Login (everyone)
 ```
 ┌──────────────────────────────────────────┐
-│                  [AFS]                   │
-│        Aditya Filling Station            │
-│     Operations console — sign in         │
+│          Fuel Station Console            │
+│               Sign in                    │
 │  Username  [______________________]      │
 │  Password  [______________________]      │
+│  ☐ Keep me signed in for 7 days          │
 │            [        Sign in       ]      │
-│  Forgot your password? Ask the admin.    │
+│  Forgot your password? Ask your admin.   │
 └──────────────────────────────────────────┘
 ```
-First run only (no users yet): "First-time setup" screen → station name, setup key,
-admin username/name/password → creates admin + loads master data.
+* The user's firm is found from the login itself; there is no firm picker.
+* A refresh keeps the user signed in: 12 h by default, or 7 days if the box is ticked.
+* First run only (no users yet): **First-time platform setup** asks for the setup key and creates the **Super Admin**.
+
+## 0b. Platform pages (Super Admin only; sees no firm data)
+```
+🏢 Firms        table: id · name · OMC · status · logins     [⬇ Excel] [⬇ PDF]
+                [➕ Add firm]  name · id (aditya-fs) · short · OMC · first admin · ☐ sample data
+                Selected firm: [Suspend / Reactivate]  [🗑 Delete firm — type the firm id to confirm]
+                Recent platform events (sign-ins, lock-outs, firm/user changes)
+👥 All Logins   every login of every firm · filter by firm · edit role / disable / reset password / delete
+```
 
 ## 1. App shell (after login)
 ```
-┌─Sidebar──────────┬──────────────────────────────────────────────┐
+┌──────────────────────────────────────────────────────────────────────────┐
+│ [logo] Aditya Filling Station  · IOCL dealer              Ravi  [Admin]  │ ← brand bar
+├─Sidebar──────────┬───────────────────────────────────────────────────────┤
 │ OVERVIEW         │  Page title                      [Station chip]│
 │  📊 Dashboard    │  one-line subtitle                             │
+│  📨 Daily Summary│                                                │
 │ DAILY OPERATIONS │ ────────────────────────────────────────────── │
 │  ⛽ Daily Sales  │                                                │
 │  💰 Prices&Margin│              page content                      │
@@ -34,10 +47,13 @@ admin username/name/password → creates admin + loads master data.
 │ ADMINISTRATION   │   ← only pages the role may open are listed    │
 │ ──────────────── │                                                │
 │ 👤 Name  [Role]  │                                                │
+│ 🌙 Dark theme [toggle]                                            │
 │ [ Sign out ]     │                                                │
 └──────────────────┴──────────────────────────────────────────────┘
 ```
-Pump boys see a one-item sidebar (Daily Sales) and land straight on it.
+* Pump boys see a one-item sidebar (Daily Sales) and land straight on it.
+* The logo is uploaded in **Setup** (per firm). Without one, the firm's initials are shown.
+* The theme choice is saved per user.
 
 ## 2. Dashboard (admin / manager)
 ```
@@ -85,16 +101,49 @@ Reporting month [Dec 26 (MTD) ▼]
 ╭ STEP 4 · Credit given (optional) ────────────────────────────╮
 │ Customer ▼ | Amount ₹   (+ add row)    Other credit [____]   │
 ╰──────────────────────────────────────────────────────────────╯
-╭ STEP 5 · Summary & save ─────────────────────────────────────╮
-│ [Petrol L] [Diesel L] [Net sale] [Digital] [Credit]          │
+╭ STEP 5 · Engine oils sold (optional) ────────────────────────╮
+│ Oil ▼ | Qty  (value = qty × price)   (+ add row)              │
+╰──────────────────────────────────────────────────────────────╯
+╭ STEP 6 · Summary & save ─────────────────────────────────────╮
+│ [Petrol L] [Diesel L] [Net sale] [Digital] [Credit] [Oils]   │
 │ [ 💵 CASH TO HAND OVER  ₹xx,xxx ]                            │
-│ ⚠ validation messages        [ ✅ Save settlement ]          │
+│ To finish: enter closing for M1 N1 …   [ ✅ Save settlement ] │
 ╰──────────────────────────────────────────────────────────────╯
 ```
-Records tab: period + pump-boy filter · KPI strip · view toggle
-**By settlement** (one row per pump boy per shift) / **By nozzle line (edit)**
-(tap a row → inline edit / delete form below the table).
-Pump boys see only their own entries for the last 7 days (read-only).
+* Save stays disabled until the form is complete. Hints are neutral, not red errors.
+* Hard errors include testing > dispensed and closing < opening.
+* Credit rows create `credit` ledger entries, and oil rows create `oil_sales`. Both are linked by `settlement_id`.
+
+Records tab:
+* Period and pump-boy filter, KPI strip, and [⬇ Excel] [⬇ PDF].
+* One row per settlement (pump boy per shift). Select a row to open the **settlement editor**:
+```
+╭ Edit settlement · 20-Dec · Krishna ─────────────────────────────╮
+│ Nozzle lines   (open / close / test per line, 🗑 per line)       │
+│ Collections    BharatPe · PhonePe · Paytm · ONGO · Expenses      │
+│ Credit lines   editable table: customer · amount · 🗑            │
+│ Oil lines      editable table: oil · qty (value auto) · 🗑       │
+│ [💾 Save settlement]    [🗑 Delete settlement ☐ confirm]          │
+╰──────────────────────────────────────────────────────────────────╯
+```
+* Every change rewrites the linked credit and oil docs **and** the settlement's totals in one batch, so the cash figure never drifts.
+* The same linked credit or oil rows edited from **Customer Credit** or **Engine Oils** also update the settlement.
+* Pump boys see only their own entries for the last 7 days (read-only).
+
+## 3b. Daily Summary
+```
+Date [20-Dec-2026]
+┌ summary text (sales by fuel, collections, credit, oils, expenses, cash) ┐
+📱 WhatsApp  [Open for +9198…] [Open for +9197…]   ← opens WhatsApp prefilled; you press Send
+✉ E-mail     To: owner@…   [Send e-mail now]        ← needs [smtp] in secrets
+[⬇ Excel] [⬇ PDF]
+╭ Recipients (admin) ─────────────────────────────────────────╮
+│ E-mails [__________]  WhatsApp numbers [__________]          │
+│ ☐ Auto-send e-mail every evening  ☐ Auto-send WhatsApp       │
+│ [💾 Save recipients]                                          │
+╰──────────────────────────────────────────────────────────────╯
+```
+Auto-send runs at 21:00 IST from GitHub Actions (see README §6).
 
 ## 4. Fuel Prices & Margins  (two separate logs, two separate buttons)
 ```
@@ -118,6 +167,7 @@ Each sale uses the price **and** the margin effective on its own date.
 │ …rows… (tap a row)                                           │
 └──────────────────────────────────────────────────────────────┘
 ╭ Edit … ───────────────╮  [💾 Save changes] [🗑 Delete] ☐ Confirm
+[⬇ Excel] [⬇ PDF]   ← every table exports what is currently shown
 ```
 Engine Oils: tabs **Inventory · Add stock · Sales** (new-product form tucked in an expander).
 
@@ -153,9 +203,10 @@ Recent security events (last 25: logins, failures, lock-outs, rule changes)
 ```
 
 ## Role summary
-| | Admin | Manager | Pump boy |
-|---|---|---|---|
-| Pages | all (always) | chosen by admin | chosen by admin (default: Daily Sales only) |
-| Add / edit records | ✅ | ✅ on allowed pages | enters own settlements only |
-| Delete records | ✅ | if admin ticks "Allow deleting" | ❌ |
-| Users, Access control, Backup | ✅ | 🔒 | 🔒 |
+| | Super Admin | Admin | Manager | Pump boy |
+|---|---|---|---|---|
+| Scope | platform (all firms) | own firm | own firm | own firm |
+| Pages | Firms, All Logins only | all firm pages | chosen by admin | chosen by admin (default: Daily Sales) |
+| Firm data | 🔒 none | ✅ | ✅ on allowed pages | enters own settlements only |
+| Delete records | firms, logins | ✅ | if admin ticks "Allow deleting" | ❌ |
+| Users, Access control, Logo, Backup | all logins | ✅ own firm | 🔒 | 🔒 |

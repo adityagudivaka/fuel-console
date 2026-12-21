@@ -53,24 +53,26 @@ def calc_sale(r: dict, pb: PriceBook) -> dict:
     digital = round2(num(r.get("bpe")) + num(r.get("ppe")) + num(r.get("ptm")) + num(r.get("ong")))
     net_l = round2(diff - num(r.get("test")))
     net_amt = round2(amount - test_amt)
-    cash = round2(amount - (test_amt + digital + num(r.get("cr")) + num(r.get("exp"))))
+    oil = round2(num(r.get("oil")))  # engine oils sold in the same settlement (cash comes in too)
+    cash = round2(amount - (test_amt + digital + num(r.get("cr")) + num(r.get("exp"))) + oil)
     return dict(diff=diff, rate=rate, amount=amount, testAmt=test_amt, digital=digital,
-                netL=net_l, netAmt=net_amt, cash=cash)
+                netL=net_l, netAmt=net_amt, oil=oil, cash=cash)
 
 
 def agg_sales(rows, pb: PriceBook) -> dict:
-    ms = hsd = ms_rs = hsd_rs = net = digital = cr = cash = gross = test_rs = exp = 0.0
+    ms = hsd = ms_rs = hsd_rs = net = digital = cr = cash = gross = test_rs = exp = oil = 0.0
     for r in rows:
         c = calc_sale(r, pb)
         if r.get("prod") == "MS":
             ms += c["netL"]; ms_rs += c["netAmt"]
         else:
             hsd += c["netL"]; hsd_rs += c["netAmt"]
-        net += c["netAmt"]; gross += c["amount"]; test_rs += c["testAmt"]
+        net += c["netAmt"]; gross += c["amount"]; test_rs += c["testAmt"]; oil += c["oil"]
         digital += c["digital"]; cr += num(r.get("cr")); cash += c["cash"]; exp += num(r.get("exp"))
     return dict(ms=round2(ms), hsd=round2(hsd), msRs=round2(ms_rs), hsdRs=round2(hsd_rs),
                 net=round2(net), gross=round2(gross), testRs=round2(test_rs),
-                digital=round2(digital), cr=round2(cr), cash=round2(cash), exp=round2(exp))
+                digital=round2(digital), cr=round2(cr), cash=round2(cash), exp=round2(exp),
+                oil=round2(oil))
 
 
 def fuel_margin(rows, pb: PriceBook, mb: MarginBook) -> dict:
@@ -120,9 +122,11 @@ def by_settlement(rows, pb: PriceBook):
         a = agg_sales(lines, pb)
         out.append(dict(
             settlement_id=sid, date=lines[0].get("date"), boy=lines[0].get("boy"),
+            staff_id=lines[0].get("staff_id"),
             nozzles=", ".join(sorted({str(x.get("pump")) for x in lines})),
             ms=a["ms"], hsd=a["hsd"], net=a["net"], digital=a["digital"], cr=a["cr"],
-            exp=a["exp"], cash=a["cash"], lines=len(lines)))
+            exp=a["exp"], oil=a["oil"], cash=a["cash"], lines=len(lines),
+            linked=bool(lines[0].get("settlement_id"))))
     return sorted(out, key=lambda x: (x["date"], x["boy"] or ""), reverse=True)
 
 
@@ -135,6 +139,24 @@ def oil_price(oils, name):
 def oil_value(row, oils):
     v = num(row.get("value"))
     return v if v > 0 else round2(num(row.get("qty")) * oil_price(oils, row.get("name")))
+
+
+def oil_cost(oils, name):
+    o = next((x for x in oils if x.get("name") == name), None)
+    return num(o.get("cost")) if o else 0.0
+
+
+def oil_margin(oil_sales, oils):
+    """Margin on oils sold = sales value − qty × cost price.
+    Returns (margin, unknown_names) — products without a cost price are excluded (margin unknown)."""
+    margin, unknown = 0.0, set()
+    for s in oil_sales:
+        cost = oil_cost(oils, s.get("name"))
+        if cost <= 0:
+            unknown.add(s.get("name"))
+            continue
+        margin += oil_value(s, oils) - num(s.get("qty")) * cost
+    return round2(margin), sorted(n for n in unknown if n)
 
 
 def oil_rollup(oils, oil_sales, oil_purchases):
@@ -225,18 +247,20 @@ def cash_bank_rows(cash_rows, sales_rows, pb, oil_sales, oils, credit, expenses,
     out = []
     for r in rows:
         d = r.get("date")
-        fuel = agg_sales([s for s in sales_rows if s.get("date") == d], pb)["net"]
+        day_sales = agg_sales([s for s in sales_rows if s.get("date") == d], pb)
+        fuel = day_sales["net"]
         oil = round2(sum(oil_value(x, oils) for x in oil_sales if x.get("date") == d))
         total = round2(fuel + oil)
         credit_given = round2(sum(num(x.get("given")) for x in credit if x.get("date") == d))
         digital = round2(sum(num(r.get(k)) for k in ("bpe", "ppe", "gpay", "ptm", "ong", "card")))
-        accounted = round2(num(r.get("cashRecd")) + digital + credit_given + num(r.get("adj")))
+        sett_exp = day_sales["exp"]  # paid out of the pump boys' cash before hand-over
+        accounted = round2(num(r.get("cashRecd")) + digital + credit_given + sett_exp + num(r.get("adj")))
         variance = round2(accounted - total)
         cash_exp = round2(sum(num(e.get("amount")) for e in expenses
                               if e.get("date") == d and e.get("mode") == "Cash"))
         hand = round2(hand + num(r.get("cashRecd")) - cash_exp - num(r.get("deposited")))
         out.append({**r, "fuel": fuel, "oil": oil, "totalSales": total, "creditGiven": credit_given,
-                    "digital": digital, "accounted": accounted, "variance": variance,
+                    "digital": digital, "settExp": sett_exp, "accounted": accounted, "variance": variance,
                     "cashExp": cash_exp, "hand": hand})
     return out
 

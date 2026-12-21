@@ -1,10 +1,41 @@
 [theme]
-base = "light"
-primaryColor = "#2f6bff"
-backgroundColor = "#f6f8fc"
-secondaryBackgroundColor = "#ffffff"
-textColor = "#16202e"
 font = "sans serif"
+baseRadius = "medium"
+showSidebarBorder = true
+
+# Light: white + sunset orange with dark-blue text/accents
+[theme.light]
+primaryColor = "#D9480F"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#FFF4EC"
+textColor = "#0B1F3A"
+linkColor = "#1E3A8A"
+borderColor = "#EBCDB8"
+dataframeHeaderBackgroundColor = "#FFE6D3"
+dataframeHeaderTextColor = "#0B1F3A"
+dataframeBorderColor = "#F0D9C8"
+chartCategoricalColors = ["#D9480F", "#1E3A8A", "#0F9D58", "#B45309", "#7C3AED", "#0E7490"]
+
+[theme.light.sidebar]
+backgroundColor = "#FFF4EC"
+secondaryBackgroundColor = "#FFFFFF"
+
+# Dark: navy + neon sunset orange
+[theme.dark]
+primaryColor = "#FF7A2F"
+backgroundColor = "#0B1426"
+secondaryBackgroundColor = "#13203A"
+textColor = "#E8EEF8"
+linkColor = "#8DB8FF"
+borderColor = "#2A3D62"
+dataframeHeaderBackgroundColor = "#1B2C4D"
+dataframeHeaderTextColor = "#FFD2B3"
+dataframeBorderColor = "#24365A"
+chartCategoricalColors = ["#FF7A2F", "#8DB8FF", "#34D399", "#FBBF24", "#C084FC", "#22D3EE"]
+
+[theme.dark.sidebar]
+backgroundColor = "#0E1A31"
+secondaryBackgroundColor = "#16264A"
 
 [client]
 toolbarMode = "minimal"
