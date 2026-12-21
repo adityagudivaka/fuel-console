@@ -1,0 +1,11 @@
+# NEVER commit secrets
+.streamlit/secrets.toml
+*.json
+!firebase.json
+!firestore.indexes.json
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+.DS_Store
