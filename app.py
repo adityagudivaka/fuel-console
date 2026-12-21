@@ -19,9 +19,13 @@ ss = st.session_state
 # ---- database connection -------------------------------------------------
 try:
     db.client()
-except Exception:  # never show internals to end users
+except Exception as exc:  # show only the error type (never secret values); full trace goes to the server log
+    import logging
+    logging.getLogger("afs").exception("Firestore client init failed")
     ui.inject_css(ui.active_theme())
-    st.error("Cannot connect to the database. Check the Firebase secrets in the app settings.")
+    st.error("Cannot connect to the database. Check the Firebase secrets in the app settings.  \n"
+             f"Reason: `{type(exc).__name__}`" + (" — the `[firebase]` section is missing."
+                                                  if isinstance(exc, KeyError) else ""))
     st.stop()
 
 # ---- resume a session from the browser cookie (once per connection) --------

@@ -28,7 +28,7 @@ _CSS = """
 :root{--afs-p:%(primary)s;--afs-a:%(accent)s;--afs-t:%(text)s;--afs-m:%(muted)s;--afs-card:%(card)s;
 --afs-card2:%(card2)s;--afs-b:%(border)s;--afs-good:%(good)s;--afs-bad:%(bad)s;--afs-warn:%(warn)s;
 --afs-ms:%(ms)s;--afs-hsd:%(hsd)s;--afs-onp:%(on_primary)s;--afs-glow:%(glow)s}
-.block-container{padding-top:1.2rem;padding-bottom:4rem;max-width:1400px}
+.block-container{padding-top:3.5rem;padding-bottom:4rem;max-width:1400px}
 footer{visibility:hidden}
 /* primary buttons: neon orange on navy needs DARK text for contrast (white is only 2.6:1) */
 button[kind="primary"],button[kind="primaryFormSubmit"],
