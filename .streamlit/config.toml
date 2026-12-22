@@ -1,24 +1,31 @@
 [theme]
-font = "sans serif"
-baseRadius = "medium"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap, sans-serif"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap, sans-serif"
+baseFontSize = 14
+headingFontSizes = ["1.45rem", "1.2rem", "1.05rem", "0.95rem", "0.9rem", "0.85rem"]
+headingFontWeights = [700, 650, 650, 600, 600, 600]
+baseRadius = "small"
+buttonRadius = "small"
+showWidgetBorder = true
 showSidebarBorder = true
 
 # Light: white + sunset orange with dark-blue text/accents
 [theme.light]
 primaryColor = "#D9480F"
 backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#FFF4EC"
-textColor = "#0B1F3A"
+secondaryBackgroundColor = "#F3F5F8"
+textColor = "#0F1B2D"
 linkColor = "#1E3A8A"
-borderColor = "#EBCDB8"
-dataframeHeaderBackgroundColor = "#FFE6D3"
-dataframeHeaderTextColor = "#0B1F3A"
-dataframeBorderColor = "#F0D9C8"
+borderColor = "#D5DCE5"
+dataframeHeaderBackgroundColor = "#EEF2F7"
+dataframeHeaderTextColor = "#0F1B2D"
+dataframeBorderColor = "#E1E6ED"
 chartCategoricalColors = ["#D9480F", "#1E3A8A", "#0F9D58", "#B45309", "#7C3AED", "#0E7490"]
 
 [theme.light.sidebar]
-backgroundColor = "#FFF4EC"
+backgroundColor = "#F6F7FA"
 secondaryBackgroundColor = "#FFFFFF"
+textColor = "#0F1B2D"
 
 # Dark: navy + neon sunset orange
 [theme.dark]
@@ -36,6 +43,7 @@ chartCategoricalColors = ["#FF7A2F", "#8DB8FF", "#34D399", "#FBBF24", "#C084FC",
 [theme.dark.sidebar]
 backgroundColor = "#0E1A31"
 secondaryBackgroundColor = "#16264A"
+textColor = "#E8EEF8"
 
 [client]
 toolbarMode = "minimal"

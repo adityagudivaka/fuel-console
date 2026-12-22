@@ -77,6 +77,39 @@ def test_payroll():
     assert p["payDays"] == 2.5 and p["gross"] == 2500 + 100 and p["adv"] == 500 and p["net"] == 2600 - 500 - 100
 
 
+def test_payroll_carries_advance_forward_and_counts_repayments():
+    staff = [{"id": "s1", "name": "A", "salary": 3000, "status": "Active"}]
+    cfg = {"standardDays": 30, "otRate": 0}
+    att = [{"staff_id": "s1", "month": "2026-03", "marks": {str(d): "P" for d in range(1, 11)}},  # gross 1000
+           {"staff_id": "s1", "month": "2026-04", "marks": {str(d): "P" for d in range(1, 21)}}]  # gross 2000
+    adv = [{"staff_id": "s1", "date": "2026-03-02", "amount": 2500},
+           {"staff_id": "s1", "date": "2026-04-03", "amount": 300, "kind": "repayment"}]
+    mar = calc.payroll(staff, att, adv, cfg, "2026-03")[0]
+    assert mar["adv"] == 1000 and mar["net"] == 0 and mar["closing"] == 1500
+    apr = calc.payroll(staff, att, adv, cfg, "2026-04")[0]
+    assert apr["opening"] == 1500 and apr["repaid"] == 300 and apr["adv"] == 1200
+    assert apr["net"] == 800 and apr["closing"] == 0
+
+
+def test_payroll_manual_deduction_and_net_override():
+    staff = [{"id": "s1", "name": "A", "salary": 3000, "status": "Active"}]
+    att = [{"staff_id": "s1", "month": "2026-03", "marks": {str(d): "P" for d in range(1, 31)},
+            "adv_deduct": 400, "net_override": 2700}]
+    adv = [{"staff_id": "s1", "date": "2026-03-02", "amount": 1000}]
+    p = calc.payroll(staff, att, adv, {"standardDays": 30, "otRate": 0}, "2026-03")[0]
+    assert p["adv"] == 400 and p["closing"] == 600 and p["autoNet"] == 2600
+    assert p["net"] == 2700 and p["overridden"]
+
+
+def test_cash_includes_cash_repayments():
+    pb = calc.PriceBook([{"date": "2026-01-01", "ms": 100, "hsd": 90}], [])
+    line = {"date": "2026-01-02", "prod": "MS", "open": 0, "close": 10, "test": 0, "exp": 50, "rcv": 300}
+    a = calc.agg_sales([line], pb)
+    assert a["cash"] == 1000 - 50 + 300 and a["rcv"] == 300
+    row = calc.cash_bank_rows([{"date": "2026-01-02", "cashRecd": 1250}], [line], pb, [], [], [], [], 0)[0]
+    assert row["variance"] == 0
+
+
 def test_stock_recon_rolls_forward():
     pb = calc.PriceBook([], PRODUCTS)
     stock = [dict(date="2026-03-01", product="MS", openingDip=1000, physicalDip=950),

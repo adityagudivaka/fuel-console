@@ -2,7 +2,7 @@
 import pandas as pd
 import streamlit as st
 
-from core import calc, charts, data, db, ui, util
+from core import calc, charts, config, data, db, ui, util
 from core.util import fmt, month_key, month_label, num, round2, rupee
 
 N_MONTHS = 15
@@ -37,10 +37,11 @@ def render():
     fm = calc.fuel_margin(rows, pb, mb)
     oil_margin, oil_no_cost = calc.oil_margin(oil_sales, m["oils"])
     gross_margin = round2(fm["ms"] + fm["hsd"] + oil_margin)
-    attendance = [a for a in db.list_docs("attendance") if a.get("month") == mk]
-    advances = db.list_docs("advances", start, end)
-    salaries = round2(sum(p["gross"] for p in calc.payroll(m["staff"], attendance, advances, m["payroll"], mk)))
-    other_exp = round2(sum(num(e.get("amount")) for e in expenses))
+    salaries = round2(sum(p["gross"] for p in calc.payroll(
+        m["staff"], db.list_docs("attendance"), db.list_docs("advances"), m["payroll"], mk)))
+    # Salary advances are part of gross salary already — don't count them twice as expenses.
+    other_exp = round2(sum(num(e.get("amount")) for e in expenses
+                           if e.get("category") != config.ADVANCE_CATEGORY))
     freight = round2(sum(num(t.get("freight")) for t in tanker))
     total_costs = round2(salaries + other_exp + freight)
     net_profit = round2(gross_margin - total_costs)

@@ -5,7 +5,7 @@ from datetime import timedelta
 import pandas as pd
 import streamlit as st
 
-from core import auth, calc, data, db, settlement, ui, util
+from core import auth, calc, config, data, db, settlement, ui, util
 from core.util import fmt, num, rupee, round2
 
 
@@ -83,6 +83,88 @@ def _oil_editor(key, oils, rows=None):
     return items
 
 
+def _exp_editor(key, categories, staff, rows=None):
+    """Itemised expenses paid from the shift cash.
+    rows: [{"id", "category", "description", "amount", "staff_id"}] → (items, errors)."""
+    rows = rows or []
+    sname = {s["id"]: s["name"] for s in staff}
+    sid_by_name = {v: k for k, v in sname.items()}
+    df = pd.DataFrame({
+        "id": pd.Series([r.get("id") for r in rows], dtype="object"),
+        "Category": pd.Series([r.get("category") for r in rows], dtype="object"),
+        "Staff": pd.Series([sname.get(r.get("staff_id")) for r in rows], dtype="object"),
+        "Reason / details": pd.Series([r.get("description") or "" for r in rows], dtype="object"),
+        "Amount ₹": pd.Series([num(r.get("amount")) for r in rows], dtype="float"),
+    })
+    cats = list(categories) + sorted({r.get("category") for r in rows if r.get("category")} - set(categories))
+    out = st.data_editor(
+        df, num_rows="dynamic", hide_index=True, width="stretch", key=key,
+        column_order=["Category", "Staff", "Reason / details", "Amount ₹"],
+        column_config={
+            "Category": st.column_config.SelectboxColumn("Category", options=cats, required=True, width="medium"),
+            "Staff": st.column_config.SelectboxColumn(
+                "Staff (advance)", options=sorted(sid_by_name), width="medium",
+                help=f"Required for “{config.ADVANCE_CATEGORY}” — posted to that person's advance account"),
+            "Reason / details": st.column_config.TextColumn(
+                "Reason / details", width="large", help=f"Required when the category is “{config.OTHER_CATEGORY}”"),
+            "Amount ₹": st.column_config.NumberColumn("Amount ₹", min_value=0.0, format="%.2f", required=True)})
+    items, errors = [], []
+    for i, row in out.iterrows():
+        amt = num(row.get("Amount ₹"))
+        cat = row.get("Category") if isinstance(row.get("Category"), str) else ""
+        desc = row.get("Reason / details") if isinstance(row.get("Reason / details"), str) else ""
+        staff_name = row.get("Staff") if isinstance(row.get("Staff"), str) else ""
+        if not cat and amt <= 0 and not desc.strip():
+            continue
+        n = len(items) + len(errors) + 1
+        if not cat:
+            errors.append(f"Expense row {n}: choose a category.")
+            continue
+        if amt <= 0:
+            errors.append(f"Expense row {n}: enter the amount.")
+            continue
+        if cat == config.OTHER_CATEGORY and not desc.strip():
+            errors.append(f"Expense row {n}: enter a reason for “{config.OTHER_CATEGORY}”.")
+            continue
+        if cat == config.ADVANCE_CATEGORY and staff_name not in sid_by_name:
+            errors.append(f"Expense row {n}: pick the staff member who took the advance.")
+            continue
+        rid = row.get("id")
+        items.append({"id": rid if isinstance(rid, str) and rid else None, "category": cat,
+                      "description": desc.strip(), "amount": round2(amt),
+                      "staff_id": sid_by_name.get(staff_name) if cat == config.ADVANCE_CATEGORY else None})
+    return items, errors
+
+
+def _repay_editor(key, names, rows=None):
+    """Customer repayments received during the shift. rows: [{"id", "customer", "paid", "mode"}]."""
+    rows = rows or []
+    df = pd.DataFrame({
+        "id": pd.Series([r.get("id") for r in rows], dtype="object"),
+        "Customer": pd.Series([r.get("customer") for r in rows], dtype="object"),
+        "Amount ₹": pd.Series([num(r.get("paid")) for r in rows], dtype="float"),
+        "Mode": pd.Series([r.get("mode") or "Cash" for r in rows], dtype="object"),
+    })
+    opts = sorted(set(names) | {r.get("customer") for r in rows if r.get("customer")})
+    out = st.data_editor(
+        df, num_rows="dynamic", hide_index=True, width="stretch", key=key,
+        column_order=["Customer", "Amount ₹", "Mode"],
+        column_config={"Customer": st.column_config.SelectboxColumn("Customer", options=opts, required=True),
+                       "Amount ₹": st.column_config.NumberColumn("Amount ₹", min_value=0.0,
+                                                                 format="%.2f", required=True),
+                       "Mode": st.column_config.SelectboxColumn("Mode", options=config.REPAY_MODES,
+                                                                default="Cash", required=True)})
+    items = []
+    for _, row in out.iterrows():
+        amt = num(row.get("Amount ₹"))
+        if row.get("Customer") and amt > 0:
+            rid = row.get("id")
+            mode = row.get("Mode") if row.get("Mode") in config.REPAY_MODES else "Cash"
+            items.append({"id": rid if isinstance(rid, str) and rid else None,
+                          "customer": row["Customer"], "paid": round2(amt), "mode": mode})
+    return items
+
+
 # --------------------------------------------------------- new settlement
 def _new_settlement(m, user):
     role = user["role"]
@@ -95,11 +177,12 @@ def _new_settlement(m, user):
     pb = calc.PriceBook(m["price_log"], m["products"])
     staff = [s for s in m["staff"] if s.get("status", "Active") == "Active"]
     nz_by_pump = {data.pump_label(n): n for n in m["nozzles"]}
+    customers = [c["name"] for c in m["customers"]]
 
-    # ---- Step 1 : shift details
+    # ---- 1 · shift
     with st.container(border=True):
-        ui.step(1, "Shift details")
-        c1, c2 = st.columns(2)
+        ui.step(1, "Shift", "date, pump boy and the nozzles handled")
+        c1, c2, c3 = st.columns([1, 1.2, 3.4])
         if role == "pump_boy":
             d = c1.date_input("Date", value=today, min_value=today - timedelta(days=1),
                               max_value=today, key=f"s_date_{ver}")
@@ -115,84 +198,97 @@ def _new_settlement(m, user):
                 return
             d = c1.date_input("Date", value=today, max_value=today, key=f"s_date_{ver}")
             boy = c2.selectbox("Pump boy", staff, format_func=lambda s: s["name"], key=f"s_boy_{ver}")
+        with c3:
+            sel = st.pills("Nozzles", list(nz_by_pump), selection_mode="multi", key=f"s_noz_{ver}",
+                           format_func=lambda p: f"{p} · {nz_by_pump[p]['product']}") or []
     dstr = d.isoformat()
 
-    # ---- Step 2 : nozzles + readings
+    # ---- 2 · readings (one compact row per nozzle)
     recent = db.list_docs("daily_sales", (d - timedelta(days=60)).isoformat(), dstr)
+    lines = []
     with st.container(border=True):
-        ui.step(2, "Nozzle readings")
-        sel = st.pills("Tap the nozzles this pump boy handled", list(nz_by_pump),
-                       selection_mode="multi", key=f"s_noz_{ver}",
-                       format_func=lambda p: f"{p} · {nz_by_pump[p]['product']}") or []
+        ui.step(2, "Meter readings", "opening is pre-filled from the last closing")
         if not sel:
-            st.caption("Select at least one nozzle to enter readings.")
-        lines = []
+            st.caption("Select the nozzles above to enter readings.")
+        else:
+            w = [1.3, 1.2, 1.2, 0.9, 2.4]
+            h = st.columns(w)
+            for col, t in zip(h, ("Nozzle", "Opening", "Closing", "Testing L", "Result")):
+                col.caption(t)
         for p in sel:
             n = nz_by_pump[p]
             prod = n["product"]
             rate = pb.rate(dstr, prod)
             last, last_d = _last_close(recent, p)
-            with st.container(border=True):
-                cls = "ms" if prod == "MS" else "hsd"
-                st.markdown(f'**{util.esc(p)}** <span class="afs-pill {cls}">{util.esc(prod)}</span> '
-                            f'&nbsp; Rate ₹{rate:.2f}/L', unsafe_allow_html=True)
-                if rate <= 0:
-                    st.warning(f"No {prod} price on or before {dstr}. Add it under Fuel Prices.")
-                a, b, c = st.columns(3)
-                op = a.number_input("Opening reading", min_value=0.0, value=float(last or 0.0),
-                                    step=0.01, format="%.2f", key=f"op_{ver}_{dstr}_{p}",
-                                    help=(f"Last closing: {fmt(last, 2)} on {last_d}" if last is not None
-                                          else "No earlier reading found — enter manually"))
-                cl = b.number_input("Closing reading", min_value=0.0, value=None, step=0.01,
-                                    format="%.2f", key=f"cl_{ver}_{dstr}_{p}", placeholder="Enter closing")
-                te = c.number_input("Testing (L)", min_value=0.0, value=0.0, step=0.5,
-                                    format="%.2f", key=f"te_{ver}_{dstr}_{p}")
-                if cl is None:
-                    st.caption("Enter the closing reading to see the sale.")
-                elif cl < op:
-                    st.error("Closing reading is lower than opening.")
+            c = st.columns(w, vertical_alignment="center")
+            cls = "ms" if prod == "MS" else "hsd"
+            c[0].markdown(f'**{util.esc(p)}** <span class="afs-pill {cls}">{util.esc(prod)}</span><br>'
+                          f'<span class="afs-muted">₹{rate:.2f}/L</span>', unsafe_allow_html=True)
+            op = c[1].number_input("Opening", min_value=0.0, value=float(last or 0.0), step=0.01, format="%.2f",
+                                   key=f"op_{ver}_{dstr}_{p}", label_visibility="collapsed",
+                                   help=(f"Last closing: {fmt(last, 2)} on {last_d}" if last is not None
+                                         else "No earlier reading found — enter manually"))
+            cl = c[2].number_input("Closing", min_value=0.0, value=None, step=0.01, format="%.2f",
+                                   key=f"cl_{ver}_{dstr}_{p}", placeholder="Closing",
+                                   label_visibility="collapsed")
+            te = c[3].number_input("Testing", min_value=0.0, value=0.0, step=0.5, format="%.2f",
+                                   key=f"te_{ver}_{dstr}_{p}", label_visibility="collapsed")
+            if rate <= 0:
+                c[4].warning(f"No {prod} price on {dstr} — add it in Fuel Prices.")
+            elif cl is None:
+                c[4].caption("Enter the closing reading")
+            elif cl < op:
+                c[4].error("Closing < opening")
+            else:
+                diff = round2(cl - op)
+                net_l = round2(diff - te)
+                if net_l < 0:
+                    c[4].error("Testing > dispensed")
                 else:
-                    diff = round2(cl - op)
-                    net_l = round2(diff - te)
-                    if net_l < 0:
-                        st.error("Testing is more than the litres dispensed.")
-                    st.markdown(
-                        f'<div class="afs-calc">Dispensed <b>{fmt(diff, 2)} L</b> · Net <b>{fmt(net_l, 2)} L</b> '
-                        f'· Net sale <b>{rupee(round2(net_l * rate), 2)}</b></div>', unsafe_allow_html=True)
-                lines.append(dict(pump=p, prod=prod, rate=rate, open=op, close=cl, test=te))
+                    c[4].markdown(f'<div class="afs-calc">{fmt(diff, 2)} L − test = <b>{fmt(net_l, 2)} L</b>'
+                                  f' · <b>{rupee(round2(net_l * rate), 2)}</b></div>', unsafe_allow_html=True)
+            lines.append(dict(pump=p, prod=prod, rate=rate, open=op, close=cl, test=te))
 
-    # ---- Step 3 : collections
-    with st.container(border=True):
-        ui.step(3, "Collections (₹)")
-        c1, c2, c3, c4 = st.columns(4)
-        bpe = c1.number_input("BharatPe", min_value=0.0, value=0.0, step=1.0, key=f"bpe_{ver}")
-        ppe = c2.number_input("PhonePe / GPay", min_value=0.0, value=0.0, step=1.0, key=f"ppe_{ver}")
-        ptm = c3.number_input("Paytm", min_value=0.0, value=0.0, step=1.0, key=f"ptm_{ver}")
-        ong = c4.number_input("ONGO / Card", min_value=0.0, value=0.0, step=1.0, key=f"ong_{ver}")
-        exp = st.number_input("Other expenses paid from this cash (₹)", min_value=0.0, value=0.0,
-                              step=1.0, key=f"exp_{ver}")
+    # ---- 3..6 · money in / money out, side by side
+    left, right = st.columns(2, gap="medium")
+    with left:
+        with st.container(border=True):
+            ui.step(3, "Digital collections", "₹")
+            c1, c2, c3, c4 = st.columns(4)
+            bpe = c1.number_input("BharatPe", min_value=0.0, value=0.0, step=1.0, key=f"bpe_{ver}")
+            ppe = c2.number_input("PhonePe/GPay", min_value=0.0, value=0.0, step=1.0, key=f"ppe_{ver}")
+            ptm = c3.number_input("Paytm", min_value=0.0, value=0.0, step=1.0, key=f"ptm_{ver}")
+            ong = c4.number_input("ONGO/Card", min_value=0.0, value=0.0, step=1.0, key=f"ong_{ver}")
+        with st.container(border=True):
+            ui.step(4, "Credit given", "posted to Customer Credit")
+            cr_items = _credit_editor(f"cr_{ver}", customers)
+            other_cr = st.number_input("Other credit, not itemised (₹)", min_value=0.0, value=0.0,
+                                       step=1.0, key=f"ocr_{ver}")
+        with st.container(border=True):
+            ui.step(5, "Credit repayments received", "reduces the customer's outstanding")
+            rp_items = _repay_editor(f"rp_{ver}", customers)
+            st.caption("Only **Cash** repayments are added to the cash to hand over.")
+    with right:
+        with st.container(border=True):
+            ui.step(6, "Expenses paid from this cash", "also listed on the Expenses page")
+            ex_items, ex_errors = _exp_editor(f"ex_{ver}", m["categories"], staff)
+            st.caption(f"“{config.ADVANCE_CATEGORY}” needs the staff name and goes to their advance account; "
+                       f"“{config.OTHER_CATEGORY}” needs a reason.")
+        with st.container(border=True):
+            ui.step(7, "Engine oils sold", "stock is reduced in Engine Oils")
+            if m["oils"]:
+                oil_items = _oil_editor(f"oil_{ver}", m["oils"])
+            else:
+                st.caption("No oil products set up (Engine Oils page).")
+                oil_items = []
 
-    # ---- Step 4 : credit
-    with st.container(border=True):
-        ui.step(4, "Credit given (optional)")
-        st.caption("One row per customer — also posted to the Customer Credit ledger.")
-        cr_items = _credit_editor(f"cr_{ver}", [c["name"] for c in m["customers"]])
-        other_cr = st.number_input("Other credit, not itemised (₹)", min_value=0.0, value=0.0,
-                                   step=1.0, key=f"ocr_{ver}")
     total_credit = round2(sum(c["given"] for c in cr_items) + other_cr)
-
-    # ---- Step 5 : engine oils
-    with st.container(border=True):
-        ui.step(5, "Engine oils sold (optional)")
-        if m["oils"]:
-            st.caption("Cash for oils is added to the cash to hand over; stock is reduced in Engine Oils.")
-            oil_items = _oil_editor(f"oil_{ver}", m["oils"])
-        else:
-            st.caption("No oil products set up (Engine Oils page).")
-            oil_items = []
     oil_val = round2(sum(o["value"] for o in oil_items))
+    exp_val = round2(sum(e["amount"] for e in ex_items))
+    rcv_cash = round2(sum(r["paid"] for r in rp_items if r["mode"] == "Cash"))
+    rcv_all = round2(sum(r["paid"] for r in rp_items))
 
-    # ---- Summary
+    # ---- summary
     ready = [l for l in lines if l["close"] is not None and l["close"] >= l["open"]]
     ms_l = hsd_l = net_amt = gross = test_amt = 0.0
     for l in ready:
@@ -205,19 +301,19 @@ def _new_settlement(m, user):
         gross += diff * l["rate"]
         test_amt += l["test"] * l["rate"]
         net_amt += nl * l["rate"]
-    digital = bpe + ppe + ptm + ong
-    cash = round2(gross - test_amt - digital - total_credit - exp + oil_val)
+    digital = round2(bpe + ppe + ptm + ong)
+    cash = round2(gross - test_amt - digital - total_credit - exp_val + oil_val + rcv_cash)
     with st.container(border=True):
-        ui.step(6, "Summary & save")
-        ui.kpis([("Petrol net litres", f"{fmt(ms_l, 2)} L", "", "ms"),
-                 ("Diesel net litres", f"{fmt(hsd_l, 2)} L", "", "hsd"),
-                 ("Net fuel sale", rupee(net_amt), ""),
-                 ("Digital", rupee(digital), ""),
-                 ("Credit", rupee(total_credit), ""),
-                 ("Oils", rupee(oil_val), ""),
-                 ("💵 Cash to hand over", rupee(cash), "net sale − digital − credit − expenses + oils",
-                  "good big" if cash >= 0 else "bad big")])
-        todo, problems = [], []
+        ui.step(8, "Settlement summary")
+        ui.summary_strip([("Petrol", f"{fmt(ms_l, 2)} L"), ("Diesel", f"{fmt(hsd_l, 2)} L"),
+                          ("Net fuel sale", rupee(net_amt)), ("+ Oils", rupee(oil_val)),
+                          ("+ Cash repaid", rupee(rcv_cash)), ("− Digital", rupee(digital)),
+                          ("− Credit", rupee(total_credit)), ("− Expenses", rupee(exp_val)),
+                          ("Cash to hand over", rupee(cash), True)])
+        if rcv_all > rcv_cash:
+            st.caption(f"Non-cash repayments of {rupee(rcv_all - rcv_cash)} (UPI / NEFT / Cheque) are recorded "
+                       "against the customers but not added to the cash.")
+        todo, problems = [], list(ex_errors)
         if not lines:
             todo.append("Select at least one nozzle.")
         for l in lines:
@@ -233,13 +329,17 @@ def _new_settlement(m, user):
             st.warning(f"Entries already exist on {dstr} for: {', '.join(dup)}.")
             allow_dup = st.checkbox("Save anyway (this is an additional entry)", key=f"dup_{ver}")
         if cash < 0:
-            st.warning("Cash to hand over is negative — please re-check collections and credit.")
+            st.warning("Cash to hand over is negative — please re-check collections, credit and expenses.")
         for pr in problems:
             st.error(pr)
+        c1, c2 = st.columns([1, 3], vertical_alignment="center")
         if todo:
-            st.caption("To finish: " + " · ".join(todo))
-        if st.button("✅ Save settlement", type="primary", disabled=bool(problems or todo) or not allow_dup,
-                     key=f"save_{ver}"):
+            c2.caption("To finish: " + " · ".join(todo))
+        else:
+            c2.caption(f"Saving also marks **{util.esc(boy['name'])}** present on {dstr} in Attendance "
+                       "(an existing H / L mark is kept).")
+        if c1.button("✅ Save settlement", type="primary", disabled=bool(problems or todo) or not allow_dup,
+                     key=f"save_{ver}", width="stretch"):
             sid = uuid.uuid4().hex[:12]
             ops = []
             for i, l in enumerate(lines):
@@ -247,17 +347,18 @@ def _new_settlement(m, user):
                 doc = dict(date=dstr, boy=boy["name"], staff_id=boy["id"], pump=l["pump"], prod=l["prod"],
                            open=l["open"], close=l["close"], test=l["test"], settlement_id=sid,
                            entered_by=user["username"], carrier=first)
-                for k, v in (("bpe", bpe), ("ppe", ppe), ("ptm", ptm), ("ong", ong), ("exp", exp),
-                             ("cr", total_credit), ("ocr", other_cr), ("oil", oil_val)):
+                for k, v in (("bpe", bpe), ("ppe", ppe), ("ptm", ptm), ("ong", ong), ("exp", exp_val),
+                             ("oexp", 0.0), ("cr", total_credit), ("ocr", other_cr), ("oil", oil_val),
+                             ("rcv", rcv_cash)):
                     doc[k] = round2(v) if first else 0.0
                 ops.append(("add", "daily_sales", doc))
-            for c in cr_items:
-                ops.append(("add", "credit", dict(
-                    date=dstr, customer=c["customer"], particulars=f"Fuel sale — {boy['name']}",
-                    given=c["given"], paid=0.0, mode="", settlement_id=sid)))
+            row_ops, _, _ = settlement.plan_new_rows(date=dstr, boy=boy["name"], sid=sid, credit_new=cr_items,
+                                                     repay_new=rp_items, exp_new=ex_items)
+            ops += row_ops
             for o in oil_items:
                 ops.append(("add", "oil_sales", dict(date=dstr, name=o["name"], qty=o["qty"], value=o["value"],
                                                      boy=boy["name"], settlement_id=sid)))
+            ops += settlement.mark_present_ops(dstr, boy["id"])
             db.batch(ops)
             db.audit("sale_settlement", f"{dstr} {boy['name']} {len(lines)} nozzle(s) sid={sid}")
             st.session_state["sale_ver"] = ver + 1
@@ -309,7 +410,8 @@ def _by_settlement(m, rows, pb, readonly):
     sett = calc.by_settlement(rows, pb)
     df = pd.DataFrame([{"Date": s["date"], "Pump boy": s["boy"], "Nozzles": s["nozzles"],
                         "MS L": s["ms"], "HSD L": s["hsd"], "Net ₹": s["net"], "Digital ₹": s["digital"],
-                        "Credit ₹": s["cr"], "Expenses ₹": s["exp"], "Oils ₹": s["oil"], "Cash ₹": s["cash"]}
+                        "Credit ₹": s["cr"], "Expenses ₹": s["exp"], "Oils ₹": s["oil"],
+                        "Repaid (cash) ₹": s.get("rcv", 0.0), "Cash ₹": s["cash"]}
                        for s in sett])
     ver = st.session_state.get("sett_ver", 0)
     ev = st.dataframe(df, hide_index=True, width="stretch", on_select="ignore" if readonly else "rerun",
@@ -329,33 +431,50 @@ def _by_settlement(m, rows, pb, readonly):
 
 
 def _edit_settlement(m, sid, ver):
-    lines, credit_rows, oil_rows = settlement.load(sid)  # firm-scoped query
+    b = settlement.load(sid)  # firm-scoped query
+    lines = b["lines"]
     if not lines:
         st.warning("This settlement no longer exists.")
         return
     car = settlement.carrier(lines)
     staff = m["staff"]
     names = [s["name"] for s in staff]
+    customers = [c["name"] for c in m["customers"]]
+    given_rows = [c for c in b["credit"] if not settlement.is_repayment(c)]
+    repay_rows = [c for c in b["credit"] if settlement.is_repayment(c)]
     k = f"se_{sid}_{ver}"
     with st.container(border=True):
-        st.markdown(f"**Edit settlement — {util.esc(car.get('boy', ''))}, {car.get('date')}** "
-                    f"· nozzles {', '.join(str(l.get('pump')) for l in lines)}")
-        c1, c2 = st.columns(2)
+        ui.section(f"Edit settlement — {car.get('boy', '')}, {car.get('date')}",
+                   "nozzles " + ", ".join(str(l.get("pump")) for l in lines))
+        c1, c2, *cc = st.columns([1.1, 1.3, 1, 1, 1, 1, 1, 1])
         d = c1.date_input("Date", value=util.parse_date(car.get("date")) or util.today(),
                           max_value=util.today(), key=f"{k}_d")
         boy_opts = names if car.get("boy") in names else [car.get("boy")] + names
         boy = c2.selectbox("Pump boy", boy_opts, index=boy_opts.index(car.get("boy")), key=f"{k}_b")
-        st.markdown("**Collections (₹)**")
-        cc = st.columns(6)
         money = {}
-        for col, (fk, lbl) in zip(cc, (("bpe", "BharatPe"), ("ppe", "PhonePe / GPay"), ("ptm", "Paytm"),
-                                       ("ong", "ONGO / Card"), ("exp", "Expenses"), ("ocr", "Other credit"))):
-            cur = settlement.other_credit(car, credit_rows) if fk == "ocr" else num(car.get(fk))
-            money[fk] = col.number_input(lbl, min_value=0.0, value=float(max(cur, 0.0)), step=1.0, key=f"{k}_{fk}")
-        st.markdown("**Credit given** — add, change or delete rows (select a row and press Delete)")
-        cr_new = _credit_editor(f"{k}_cr", [c["name"] for c in m["customers"]], credit_rows)
-        st.markdown("**Engine oils sold**")
-        oil_new = _oil_editor(f"{k}_oil", m["oils"], oil_rows)
+        for col, (fk, lbl) in zip(cc, (("bpe", "BharatPe"), ("ppe", "PhonePe/GPay"), ("ptm", "Paytm"),
+                                       ("ong", "ONGO/Card"), ("ocr", "Other credit"),
+                                       ("oexp", "Other exp."))):
+            if fk == "ocr":
+                cur = settlement.other_credit(car, given_rows)
+            elif fk == "oexp":
+                cur = settlement.other_exp(car, b["exp"])
+            else:
+                cur = num(car.get(fk))
+            money[fk] = col.number_input(lbl, min_value=0.0, value=float(max(cur, 0.0)), step=1.0,
+                                         key=f"{k}_{fk}",
+                                         help="Not itemised (older entries)" if fk in ("ocr", "oexp") else None)
+        left, right = st.columns(2, gap="medium")
+        with left:
+            ui.section("Credit given", "select a row and press Delete to remove it")
+            cr_new = _credit_editor(f"{k}_cr", customers, given_rows)
+            ui.section("Credit repayments received")
+            rp_new = _repay_editor(f"{k}_rp", customers, repay_rows)
+        with right:
+            ui.section("Expenses paid from this cash")
+            ex_new, ex_errors = _exp_editor(f"{k}_ex", m["categories"], staff, b["exp"])
+            ui.section("Engine oils sold")
+            oil_new = _oil_editor(f"{k}_oil", m["oils"], b["oil"])
 
         tmp = [dict(l) for l in lines]
         for l in tmp:
@@ -363,25 +482,31 @@ def _edit_settlement(m, sid, ver):
                 l[f] = 0.0
         tmp[0].update({f: money[f] for f in settlement.COLLECTIONS})
         tmp[0]["cr"] = sum(c["given"] for c in cr_new) + money["ocr"]
+        tmp[0]["exp"] = sum(e["amount"] for e in ex_new) + money["oexp"]
         tmp[0]["oil"] = sum(o["value"] for o in oil_new)
+        tmp[0]["rcv"] = sum(r["paid"] for r in rp_new if r["mode"] == "Cash")
         new_cash = calc.agg_sales(tmp, calc.PriceBook(m["price_log"], m["products"]))["cash"]
         st.markdown(f'<div class="afs-calc">Cash to hand over after changes: <b>{rupee(new_cash)}</b></div>',
                     unsafe_allow_html=True)
+        for e in ex_errors:
+            st.error(e)
 
         b1, b2, b3 = st.columns([1, 1, 2])
-        if b1.button("💾 Save settlement", type="primary", key=f"{k}_save"):
+        if b1.button("💾 Save settlement", type="primary", key=f"{k}_save", disabled=bool(ex_errors)):
             staff_id = next((s["id"] for s in staff if s["name"] == boy), car.get("staff_id"))
-            ops = settlement.plan_edit(lines, credit_rows, oil_rows, date=d.isoformat(), boy=boy,
-                                       staff_id=staff_id, money=money, credit_new=cr_new, oil_new=oil_new,
-                                       oils=m["oils"], sid=sid)
+            ops = settlement.plan_edit(b, date=d.isoformat(), boy=boy, staff_id=staff_id, money=money,
+                                       credit_new=cr_new, oil_new=oil_new, oils=m["oils"], sid=sid,
+                                       exp_new=ex_new, repay_new=rp_new)
+            if d.isoformat() != car.get("date") or staff_id != car.get("staff_id"):
+                ops += settlement.mark_present_ops(d.isoformat(), staff_id)
             settlement.commit(ops)
             db.audit("settlement_edit", f"sid={sid} {d.isoformat()} {boy}")
             st.session_state["sett_ver"] = ver + 1
             st.toast("Settlement updated", icon="✅")
             st.rerun()
         if auth.can_delete(auth.current_user().get("role", "")):
-            ok = b3.checkbox("Confirm: delete the whole settlement (nozzle lines, credit and oil rows)",
-                             key=f"{k}_cf")
+            ok = b3.checkbox("Confirm: delete the whole settlement (nozzle lines, credit, repayments, "
+                             "expenses and oil rows)", key=f"{k}_cf")
             if b2.button("🗑 Delete settlement", key=f"{k}_del", disabled=not ok):
                 settlement.delete_settlement(sid)
                 db.audit("settlement_delete", f"sid={sid} {car.get('date')} {car.get('boy')}")

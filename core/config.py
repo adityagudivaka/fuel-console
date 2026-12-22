@@ -67,4 +67,11 @@ DEFAULT_PERMISSIONS = {
 }
 
 PAYMENT_MODES = ["Cash", "Bank", "UPI"]
-CREDIT_MODES = ["", "Cash", "UPI", "Bank", "Cheque"]
+CREDIT_MODES = ["", "Cash", "UPI", "NEFT", "Cheque", "Bank"]
+REPAY_MODES = ["Cash", "UPI", "NEFT", "Cheque"]
+
+# Expense categories every firm always has (appended at runtime if missing from Setup).
+ADVANCE_CATEGORY = "Advance salary"
+OTHER_CATEGORY = "Others"
+# Expenses paid by a pump boy out of the shift cash (already netted from cash to hand over).
+PUMP_CASH = "Pump cash"

@@ -12,72 +12,119 @@ from .util import esc, num
 # Colours are WCAG-AA checked against the page background of each theme
 # (body text ≥ 7:1, muted text and status colours ≥ 4.5:1).
 PALETTE = {
-    "light": dict(primary="#D9480F", accent="#1E3A8A", text="#0B1F3A", muted="#5B6B85",
-                  card="#FFFFFF", card2="#FFF4EC", border="#EBCDB8",
+    "light": dict(primary="#D9480F", accent="#1E3A8A", text="#0F1B2D", muted="#556377",
+                  card="#FFFFFF", card2="#F6F8FB", border="#D5DCE5",
                   good="#0F7B4F", bad="#C81E3A", warn="#A15C00",
                   ms="#1E3A8A", hsd="#0F7B4F", on_primary="#FFFFFF",
-                  glow="rgba(217,72,15,.10)"),
+                  glow="rgba(217,72,15,.07)", head="#0F1B2D"),
     "dark": dict(primary="#FF7A2F", accent="#8DB8FF", text="#E8EEF8", muted="#9FB0CC",
                  card="#13203A", card2="#0F1B33", border="#2A3D62",
                  good="#34D399", bad="#FF6B81", warn="#FBBF24",
                  ms="#8DB8FF", hsd="#34D399", on_primary="#0B1426",
-                 glow="rgba(255,122,47,.16)"),
+                 glow="rgba(255,122,47,.12)", head="#FFFFFF"),
 }
 
+
+def _vars(p: dict) -> str:
+    return ";".join(f"--afs-{k.replace('_', '-')}:{v}" for k, v in p.items())
+
+
+# Every custom element is coloured from --afs-* variables. The variables follow the theme the
+# browser is ACTUALLY showing: a tiny script (THEME_PROBE_JS) reads the app background and sets
+# <html data-afs-theme="light|dark">, so text can never end up light-on-light or dark-on-dark.
 _CSS = """
-:root{--afs-p:%(primary)s;--afs-a:%(accent)s;--afs-t:%(text)s;--afs-m:%(muted)s;--afs-card:%(card)s;
---afs-card2:%(card2)s;--afs-b:%(border)s;--afs-good:%(good)s;--afs-bad:%(bad)s;--afs-warn:%(warn)s;
---afs-ms:%(ms)s;--afs-hsd:%(hsd)s;--afs-onp:%(on_primary)s;--afs-glow:%(glow)s}
-.block-container{padding-top:3.5rem;padding-bottom:4rem;max-width:1400px}
+:root{%(default)s}
+:root[data-afs-theme=light]{%(light)s}
+:root[data-afs-theme=dark]{%(dark)s}
+/* ---- density: a compact, full-width console layout ---- */
+.block-container{padding:3.2rem 1.5rem 2.5rem!important;max-width:100%%!important}
+[data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"]{gap:.6rem}
+[data-testid="stHorizontalBlock"]{gap:.75rem}
+[data-testid="stSidebarUserContent"]{padding-top:.4rem;padding-bottom:1rem}
+[data-testid="stSidebarNav"] a{padding-top:.18rem;padding-bottom:.18rem;min-height:1.9rem}
+[data-testid="stSidebarNav"] a span{font-size:.88rem}
+[data-testid="stSidebarNavSeparator"]{margin:.3rem 0}
+[data-testid="stWidgetLabel"] p{font-size:.8rem;font-weight:600}
+[data-testid="stExpander"] summary{padding:.45rem .75rem}
+[data-testid="stTabs"] [role="tablist"]{gap:.25rem}
+[data-testid="stTabs"] button[role="tab"]{padding:.35rem .7rem}
+[data-testid="stTabs"] button[role="tab"] p{font-weight:600;font-size:.88rem}
+[data-testid="stAlert"]>div{padding:.55rem .8rem}
+[data-testid="stCaptionContainer"]{color:var(--afs-muted)!important}
+hr{margin:.6rem 0!important}
 footer{visibility:hidden}
 /* primary buttons: neon orange on navy needs DARK text for contrast (white is only 2.6:1) */
 button[kind="primary"],button[kind="primaryFormSubmit"],
-[data-testid="stBaseButton-primary"],[data-testid="stBaseButton-primaryFormSubmit"]{color:var(--afs-onp)!important;font-weight:700}
+[data-testid="stBaseButton-primary"],[data-testid="stBaseButton-primaryFormSubmit"]{color:var(--afs-on-primary)!important;font-weight:650}
 button[kind="primary"] p,[data-testid="stBaseButton-primary"] p,
-[data-testid="stBaseButton-primaryFormSubmit"] p{color:var(--afs-onp)!important}
-.stButton>button,.stFormSubmitButton>button,.stDownloadButton>button{border-radius:10px;font-weight:650}
+[data-testid="stBaseButton-primaryFormSubmit"] p{color:var(--afs-on-primary)!important}
+.stButton>button,.stFormSubmitButton>button,.stDownloadButton>button{font-weight:600;min-height:2.2rem;padding:.25rem .8rem}
 /* brand bar */
-.afs-brand{display:flex;align-items:center;gap:14px;padding:10px 16px;margin:-.2rem 0 1rem;border-radius:14px;
-  border:1px solid var(--afs-b);background:linear-gradient(120deg,var(--afs-glow),transparent 70%%)}
-.afs-brand img{height:46px;width:46px;object-fit:contain;border-radius:10px;background:#fff;padding:3px}
-.afs-brand .mark{height:46px;width:46px;border-radius:12px;display:grid;place-items:center;font-weight:800;
-  background:var(--afs-p);color:var(--afs-onp);font-size:17px;letter-spacing:.5px}
-.afs-brand .firm{font-size:1.25rem;font-weight:780;color:var(--afs-t);line-height:1.2}
-.afs-brand .meta{font-size:.82rem;color:var(--afs-m)}
-.afs-brand .who{margin-left:auto;text-align:right;font-size:.82rem;color:var(--afs-m)}
-.afs-brand .who b{color:var(--afs-t)}
-.afs-role{display:inline-block;margin-top:2px;font-size:.7rem;font-weight:750;letter-spacing:.05em;text-transform:uppercase;
-  padding:2px 9px;border-radius:20px;background:var(--afs-p);color:var(--afs-onp)}
+.afs-brand{display:flex;align-items:center;gap:12px;padding:8px 14px;margin:0 0 .4rem;border-radius:8px;
+  border:1px solid var(--afs-border);background:linear-gradient(100deg,var(--afs-glow),var(--afs-card) 60%%)}
+.afs-brand img{height:36px;width:36px;object-fit:contain;border-radius:6px;background:#fff;padding:2px}
+.afs-brand .mark{height:36px;width:36px;border-radius:7px;display:grid;place-items:center;font-weight:800;
+  background:var(--afs-primary);color:var(--afs-on-primary);font-size:14px;letter-spacing:.5px}
+.afs-brand .firm{font-size:1.02rem;font-weight:700;color:var(--afs-head);line-height:1.2}
+.afs-brand .meta{font-size:.76rem;color:var(--afs-muted)}
+.afs-brand .who{margin-left:auto;text-align:right;font-size:.78rem;color:var(--afs-muted);line-height:1.35}
+.afs-brand .who b{color:var(--afs-text)}
+.afs-role{display:inline-block;margin-left:6px;font-size:.64rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
+  padding:1px 7px;border-radius:4px;background:var(--afs-primary);color:var(--afs-on-primary)}
 /* page header */
-.afs-head{margin:0 0 .8rem}
-.afs-head h1{font-size:1.5rem;margin:0;padding:0;font-weight:760;letter-spacing:-.2px;color:var(--afs-t)}
-.afs-head .sub,.afs-muted{color:var(--afs-m);font-size:.9rem}
-/* KPI cards */
-.afs-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:.3rem 0 1rem}
-.afs-kpi{border:1px solid var(--afs-b);border-radius:14px;padding:14px 16px;background:var(--afs-card);
-  box-shadow:inset 0 3px 0 var(--afs-glow)}
-.afs-kpi .l{font-size:.8rem;color:var(--afs-m);font-weight:650}
-.afs-kpi .v{font-size:1.6rem;font-weight:780;margin-top:5px;letter-spacing:-.4px;line-height:1.15;color:var(--afs-t);
+.afs-head{display:flex;align-items:baseline;gap:.8rem;flex-wrap:wrap;margin:.2rem 0 .3rem;padding-bottom:.35rem;
+  border-bottom:1px solid var(--afs-border)}
+.afs-head h1{font-size:1.2rem!important;margin:0!important;padding:0!important;font-weight:700;color:var(--afs-head)}
+.afs-head .sub,.afs-muted{color:var(--afs-muted);font-size:.82rem}
+/* KPI tiles */
+.afs-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:.1rem 0 .4rem}
+.afs-kpi{border:1px solid var(--afs-border);border-radius:8px;padding:9px 12px;background:var(--afs-card);
+  border-top:3px solid var(--afs-border)}
+.afs-kpi .l{font-size:.68rem;color:var(--afs-muted);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.afs-kpi .v{font-size:1.25rem;font-weight:700;margin-top:3px;letter-spacing:-.3px;line-height:1.2;color:var(--afs-text);
   font-variant-numeric:tabular-nums}
-.afs-kpi .d{font-size:.76rem;color:var(--afs-m);margin-top:3px}
+.afs-kpi .d{font-size:.72rem;color:var(--afs-muted);margin-top:1px}
 .afs-kpi.good .v{color:var(--afs-good)}.afs-kpi.bad .v{color:var(--afs-bad)}.afs-kpi.warn .v{color:var(--afs-warn)}
-.afs-kpi.ms{border-left:4px solid var(--afs-ms)}.afs-kpi.hsd{border-left:4px solid var(--afs-hsd)}
-.afs-kpi.big .v{font-size:2.1rem}.afs-kpi.big{border-left:4px solid var(--afs-p)}
-/* settlement steps */
-.afs-step{font-size:.78rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--afs-p);margin-bottom:.2rem}
-.afs-pill{display:inline-block;padding:2px 10px;border-radius:20px;font-size:.74rem;font-weight:700;border:1px solid}
+.afs-kpi.good{border-top-color:var(--afs-good)}.afs-kpi.bad{border-top-color:var(--afs-bad)}
+.afs-kpi.warn{border-top-color:var(--afs-warn)}
+.afs-kpi.ms{border-top-color:var(--afs-ms)}.afs-kpi.hsd{border-top-color:var(--afs-hsd)}
+.afs-kpi.big{border-top-color:var(--afs-primary)}.afs-kpi.big .v{font-size:1.5rem}
+/* section headers (settlement steps etc.) */
+.afs-sec{display:flex;align-items:center;gap:8px;margin:.1rem 0 .15rem;font-size:.9rem;font-weight:700;color:var(--afs-head)}
+.afs-sec .n{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border-radius:4px;
+  background:var(--afs-primary);color:var(--afs-on-primary);font-size:.72rem;font-weight:800}
+.afs-sec .h{color:var(--afs-muted);font-weight:500;font-size:.78rem;margin-left:4px}
+.afs-pill{display:inline-block;padding:1px 8px;border-radius:4px;font-size:.7rem;font-weight:700;border:1px solid}
 .afs-pill.ms{color:var(--afs-ms);border-color:var(--afs-ms)}.afs-pill.hsd{color:var(--afs-hsd);border-color:var(--afs-hsd)}
-.afs-calc{border:1px dashed var(--afs-b);border-radius:10px;padding:8px 12px;font-size:.9rem;color:var(--afs-t)}
+.afs-calc{border:1px dashed var(--afs-border);border-radius:6px;padding:6px 10px;font-size:.84rem;color:var(--afs-text);
+  background:var(--afs-card2)}
 .afs-calc b{font-variant-numeric:tabular-nums}
+/* summary strip */
+.afs-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));border:1px solid var(--afs-border);
+  border-radius:8px;overflow:hidden;background:var(--afs-card)}
+.afs-sum>div{padding:7px 11px;border-right:1px solid var(--afs-border)}
+.afs-sum>div:last-child{border-right:none}
+.afs-sum .l{font-size:.66rem;color:var(--afs-muted);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.afs-sum .v{font-size:1.02rem;font-weight:700;color:var(--afs-text);font-variant-numeric:tabular-nums}
+.afs-sum .total{background:var(--afs-glow)}
+.afs-sum .total .v{color:var(--afs-primary);font-size:1.2rem}
 /* login */
-.afs-login{max-width:420px;margin:4vh auto 0}
-.afs-login .logo{width:58px;height:58px;border-radius:16px;background:var(--afs-p);display:grid;place-items:center;
-  font-size:28px;margin:0 auto 10px}
-div[data-testid="stTabs"] button[role="tab"] p{font-weight:650}
-/* tables: tabular figures for money columns */
+.afs-login{max-width:400px;margin:4vh auto 0}
+.afs-login .logo{width:52px;height:52px;border-radius:10px;background:var(--afs-primary);display:grid;place-items:center;
+  font-size:26px;margin:0 auto 10px}
 [data-testid="stDataFrame"],[data-testid="stTable"]{font-variant-numeric:tabular-nums}
-@media(max-width:700px){.afs-kpi .v{font-size:1.3rem}.block-container{padding-left:.7rem;padding-right:.7rem}
-  .afs-brand .who{display:none}.afs-brand .firm{font-size:1.05rem}}
+@media(max-width:700px){.afs-kpi .v{font-size:1.1rem}.block-container{padding-left:.6rem!important;padding-right:.6rem!important}
+  .afs-brand .who{display:none}.afs-brand .firm{font-size:.95rem}}
+"""
+
+# Sets <html data-afs-theme> from the real app background (installed once per browser tab).
+THEME_PROBE_JS = """
+if(!window.__afsThemeProbe){window.__afsThemeProbe=1;
+ var probe=function(){var a=document.querySelector('.stApp');if(!a)return;
+  var m=(getComputedStyle(a).backgroundColor||'').match(/[\\d.]+/g);if(!m||m.length<3)return;
+  var t=(0.299*m[0]+0.587*m[1]+0.114*m[2])/255<0.5?'dark':'light';
+  if(document.documentElement.getAttribute('data-afs-theme')!==t)document.documentElement.setAttribute('data-afs-theme',t);};
+ probe();setInterval(probe,400);}
 """
 
 
@@ -93,33 +140,49 @@ def active_theme(pref=None) -> str:
 
 
 def inject_css(theme="light"):
-    css = _CSS % PALETTE.get(theme, PALETTE["light"])
+    css = _CSS % {"default": _vars(PALETTE.get(theme, PALETTE["light"])),
+                  "light": _vars(PALETTE["light"]), "dark": _vars(PALETTE["dark"])}
     st.html(f"<style>{css}</style>")
+    st.html(_script(THEME_PROBE_JS), unsafe_allow_javascript=True, width="content")
+
+
+def _script(js: str) -> str:
+    """Wrap JS so Streamlit's sanitizer keeps it.
+
+    DOMPurify (SAFE_FOR_XML) silently drops any <script> whose text contains "<" followed by a
+    letter/digit (e.g. ``i<n``), so the code is shipped base64-encoded and run via Function()."""
+    b64 = base64.b64encode(js.encode("utf-8")).decode("ascii")
+    return ("<script>(new Function(decodeURIComponent(Array.prototype.map.call(atob('%s'),"
+            "function(c){return '%%'+('00'+c.charCodeAt(0).toString(16)).slice(-2)}).join(''))))();"
+            "</script>" % b64)
 
 
 def run_js(snippets):
     """Execute queued JS (cookie writes, theme switch) once, in the main document."""
     if snippets:
-        st.html("<script>(function(){" + "\n".join(snippets) + "})();</script>",
+        st.html(_script("(function(){" + "\n".join(snippets) + "})();"),
                 unsafe_allow_javascript=True, width="content")
 
 
 def theme_js(pref: str, url_paths) -> str:
     """Make Streamlit's own theme selector follow the user's saved preference.
 
-    Streamlit keeps the chosen theme in localStorage under a per-path key, so we write it for the
-    app root and every page path, then reload once if the current path disagrees.
+    Streamlit keeps the chosen theme in localStorage under a per-path key whose value is a
+    JSON string ("Light"/"Dark"). We write it for the app root, every page path and any key
+    Streamlit already created, then reload once if the current path disagrees.
     A sessionStorage counter prevents any reload loop."""
-    want = json.dumps("Dark" if pref == "dark" else "Light")
+    want = json.dumps(json.dumps("Dark" if pref == "dark" else "Light"))
     return """
 var want=%s, pages=%s, p=window.location.pathname, base=p;
 for (var i=0;i<pages.length;i++){var u='/'+pages[i];
   if (p.endsWith(u)||p.endsWith(u+'/')){base=p.slice(0,p.lastIndexOf(u));break;}}
 base=base.replace(/\\/+$/,'');
-var keys=[base+'/', base||'/'];
+var keys=[base+'/', base||'/', p];
 for (var j=0;j<pages.length;j++){keys.push(base+'/'+pages[j]);keys.push(base+'/'+pages[j]+'/');}
 var cur=localStorage.getItem('stActiveTheme-'+p+'-v2');
 keys.forEach(function(k){localStorage.setItem('stActiveTheme-'+k+'-v2', want);});
+for (var x=0;x<localStorage.length;x++){var key=localStorage.key(x);
+  if (key && key.indexOf('stActiveTheme-')===0 && /-v2$/.test(key)) localStorage.setItem(key, want);}
 var n=+(sessionStorage.getItem('afsThemeReload')||0);
 if (cur!==want && n<2){sessionStorage.setItem('afsThemeReload', n+1); window.location.reload();}
 else {sessionStorage.removeItem('afsThemeReload');}
@@ -146,7 +209,8 @@ def brand_bar(firm_name: str, meta: str, user_name: str, role_label: str, brandi
         mark = f'<div class="mark">{esc(initials)}</div>'
     st.html(f'<div class="afs-brand">{mark}<div><div class="firm">{esc(firm_name)}</div>'
             f'<div class="meta">{esc(meta)}</div></div>'
-            f'<div class="who"><b>{esc(user_name)}</b><br><span class="afs-role">{esc(role_label)}</span></div></div>')
+            f'<div class="who"><b>{esc(user_name)}</b><span class="afs-role">{esc(role_label)}</span>'
+            f'<br>{esc(util.today().strftime("%a, %d %b %Y"))}</div></div>')
 
 
 # --------------------------------------------------------------- display
@@ -166,9 +230,21 @@ def kpis(items):
     st.html(f'<div class="afs-grid">{html}</div>')
 
 
-def step(n, title):
-    st.html(f'<div class="afs-step">Step {esc(n)}</div>')
-    st.markdown(f"#### {title}")
+def step(n, title, hint=""):
+    h = f'<span class="h">{esc(hint)}</span>' if hint else ""
+    st.html(f'<div class="afs-sec"><span class="n">{esc(n)}</span>{esc(title)}{h}</div>')
+
+
+def section(title, hint=""):
+    h = f'<span class="h">{esc(hint)}</span>' if hint else ""
+    st.html(f'<div class="afs-sec">{esc(title)}{h}</div>')
+
+
+def summary_strip(items):
+    """Compact horizontal figures. items: [(label, value, is_total)]."""
+    cells = "".join(f'<div class="{"total" if (len(i) > 2 and i[2]) else ""}"><div class="l">{esc(i[0])}</div>'
+                    f'<div class="v">{esc(i[1])}</div></div>' for i in items)
+    st.html(f'<div class="afs-sum">{cells}</div>')
 
 
 def empty(msg):
@@ -280,15 +356,15 @@ def table_df(rows, columns):
 
 def crud(*, key, label, collection, rows, columns, fields, defaults=None, add=True,
          add_label=None, validate=None, transform=None, can_delete=None, readonly=False,
-         update_fn=None, delete_fn=None, export_title=None,
+         update_fn=None, delete_fn=None, add_fn=None, export_title=None,
          empty_msg="No records yet.", height=420):
     """Inline add / edit / delete for a collection — no pop-ups.
 
     columns: [(header, getter(row), kind)] kind ∈ None|'money'|'d2'|'l1'|'int'
     validate(values, existing_or_None) -> error string or None
     transform(values, existing_or_None) -> dict to store
-    update_fn(rec, doc) / delete_fn(rec) -> error string or None  (replace the default single-doc write,
-        e.g. to keep linked records in sync atomically)
+    add_fn(doc) / update_fn(rec, doc) / delete_fn(rec) -> error string or None  (replace the default
+        single-doc write, e.g. to keep linked records in sync atomically)
     readonly: list only (no add / edit / delete).
     """
     role = auth.current_user().get("role", "")
@@ -317,11 +393,15 @@ def crud(*, key, label, collection, rows, columns, fields, defaults=None, add=Tr
                 st.rerun()
             if save:
                 err = validate(vals, None) if validate else None
+                if not err:
+                    doc = transform(vals, None) if transform else vals
+                    if add_fn:
+                        err = add_fn(doc)
+                    else:
+                        db.add_doc(collection, doc)
                 if err:
                     st.error(err)
                 else:
-                    doc = transform(vals, None) if transform else vals
-                    db.add_doc(collection, doc)
                     db.audit("create", f"{collection}")
                     st.session_state[adding] = False
                     _bump(key)

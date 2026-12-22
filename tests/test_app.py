@@ -263,7 +263,6 @@ def test_settlement_save_then_edit_through_the_ui(world):
             at.number_input(key=w.key.replace("cl_", "te_", 1)).set_value(5.0)
     at.number_input(key="bpe_0").set_value(1000.0)
     at.number_input(key="ocr_0").set_value(250.0)
-    at.number_input(key="exp_0").set_value(40.0)
     at.run()
     assert _ok(at) == []
     if any(w.key == "dup_0" for w in at.checkbox):
@@ -283,10 +282,12 @@ def test_settlement_save_then_edit_through_the_ui(world):
     carriers = [v for _, v in new if v.get("carrier")]
     assert len(carriers) == 1
     c = carriers[0]
-    assert (c["bpe"], c["ocr"], c["cr"], c["exp"]) == (1000.0, 250.0, 250.0, 40.0)
+    assert (c["bpe"], c["ocr"], c["cr"], c["exp"]) == (1000.0, 250.0, 250.0, 0.0)
     assert all(v["test"] == 5.0 and v["close"] - v["open"] == 100 for _, v in new)
+    att = world.docs.get(f"firms/aditya-fs/attendance/{c['date'][:7]}_{c['staff_id']}")
+    assert att and att["marks"][str(int(c["date"][8:]))] == "P", "settlement marks the boy present"
 
-    # edit: change BharatPe and expenses on the saved settlement
+    # edit: change BharatPe and add a non-itemised expense on the saved settlement
     at = AppTest.from_function(_edit_script, default_timeout=TIMEOUT)
     at.session_state["user"] = admin
     at.session_state["_edit_sid"] = sid
@@ -295,13 +296,13 @@ def test_settlement_save_then_edit_through_the_ui(world):
     k = f"se_{sid}_0"
     assert at.number_input(key=f"{k}_ocr").value == 250.0
     at.number_input(key=f"{k}_bpe").set_value(700.0)
-    at.number_input(key=f"{k}_exp").set_value(0.0)
+    at.number_input(key=f"{k}_oexp").set_value(40.0)
     at.button(key=f"{k}_save").click().run()
     assert _ok(at) == []
     lines = [v for k2, v in world.docs.items()
              if k2.startswith("firms/aditya-fs/daily_sales/") and v.get("settlement_id") == sid]
     car = [v for v in lines if v.get("carrier")]
-    assert len(car) == 1 and car[0]["bpe"] == 700.0 and car[0]["exp"] == 0.0 and car[0]["cr"] == 250.0
+    assert len(car) == 1 and car[0]["bpe"] == 700.0 and car[0]["exp"] == 40.0 and car[0]["cr"] == 250.0
     assert sum(v.get("bpe", 0) for v in lines) == 700.0
 
     # delete the whole settlement

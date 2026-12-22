@@ -106,33 +106,40 @@ Sessions are deleted on sign-out, password reset, user disable, firm suspend and
 | settlement_id | string | groups the lines of one pump-boy shift |
 | carrier | bool | `true` on exactly one line per settlement, which holds the settlement-level money below |
 | bpe, ppe, ptm, ong | number | digital collections (carrier only) |
-| exp | number | expenses paid from the cash (carrier only) |
+| exp | number | expenses paid from the cash = Σ linked `expenses.amount` + `oexp` (carrier only, kept in sync) |
+| oexp | number | expenses entered as a lump sum without itemised rows (legacy/other) |
+| rcv | number | customer repayments received in **cash** during the shift (adds to cash to hand over; kept in sync) |
 | cr | number | total credit = sum of linked `credit.given` + `ocr` (carrier only, kept in sync automatically) |
 | ocr | number | credit entered as a lump sum without a customer line (legacy/other) |
 | oil | number | value of linked `oil_sales` (carrier only, kept in sync automatically) |
 | entered_by | string | username |
 
 Computed at read time (never stored): net litres, rate, amount, digital, cash to hand over.
-Because `cash = amount − testing₹ − digital − credit + oil − expenses` is additive, summing a settlement's lines is exact.
+Because `cash = amount − testing₹ − digital − credit + oil − expenses + cash repayments` is additive, summing a settlement's lines is exact.
+
+**Auto-attendance:** saving a settlement marks the pump boy `P` for that date in `attendance/{YYYY-MM_staffId}`
+(only if the day is blank; an existing H / L mark is never overwritten).
 
 **Consistency:** every change to a settlement, or to a credit/oil row linked to one (`settlement_id` set),
 goes through `core/settlement.py` (`plan_*`). That module returns one batch that edits or deletes the row
-**and** re-computes the carrier's `cr` / `oil`. Deleting the carrier line moves the carrier fields to the
+**and** re-computes the carrier's `cr` / `oil` / `exp` / `rcv`. Deleting the carrier line moves the carrier fields to the
 next line. Deleting the last line also deletes the linked credit and oil rows.
 
 ## Other transactional collections
 | collection | fields |
 |---|---|
-| credit | date, customer, particulars, given, paid, mode, settlement_id? |
+| credit | date, customer, particulars, given, paid, mode, kind? (`repayment` for money received back; mode `Cash/UPI/NEFT/Cheque`), settlement_id? |
 | oil_sales | date, name, qty, value, settlement_id? |
 | oil_purchases | date, name, qty, value (valued at cost when set) |
 | fuel_stock | date, product, openingDip?, physicalDip?, remarks |
 | fuel_purchases | date, invoiceNo, product, invoiceQty, rate, dipBefore?, dipAfter?, received, density?, temp?, remarks |
 | cash_bank | date, cashRecd, bpe, ppe, gpay, ptm, ong, card, adj, deposited |
-| expenses | date, category, description, amount, mode `Cash/Bank/UPI`, paidTo |
+| expenses | date, category (incl. `Advance salary`, `Others` + reason), description, amount, mode `Cash/Bank/UPI/Pump cash`, paidTo, staff_id? (advance salary), settlement_id? (entered in Daily Sales → mode `Pump cash`) |
 | tanker | date, depot, product, qty, freight, vehicle, remarks |
-| attendance/{YYYY-MM_staffId} | month, staff_id, marks (P / H / L per day), ot, recovery |
-| advances | date, staff_id, amount |
+| attendance/{YYYY-MM_staffId} | month, staff_id, marks (P / H / L per day), ot, recovery, adv_deduct? / net_override? (manual payroll overrides; null = automatic) |
+| advances | date, staff_id, amount, kind `advance`/`repayment` (missing = advance), note?, expense_id? / settlement_id? (mirror of an `Advance salary` expense, id `adv-{expense_id}`) |
+
+Advances form a running ledger per staff member across months: opening balance + given − repaid − deducted from pay = carried forward.
 | audit_log | ts, actor, action, detail (append-only; `platform_audit` has the same fields plus firm_id) |
 
 ## Indexes
