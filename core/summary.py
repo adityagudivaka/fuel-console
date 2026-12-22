@@ -89,7 +89,10 @@ def text(firm_name: str, f: dict) -> str:
         f"Net fuel sale: {rupee(a['net'])}",
         f"Testing: {rupee(a['testRs'])}",
         f"Engine oils: {fmt(f['oil_qty'])} units · {rupee(f['oil_value'])}",
-        "",
+    ]
+    if a.get("t2"):
+        lines.append(f"2T oil: {fmt(a['t2'], 2)} L · {rupee(a['t2Rs'])}")
+    lines += [        "",
         f"Digital: {rupee(a['digital'])}",
         f"Credit given: {rupee(f['credit_given'])} · received: {rupee(f['credit_paid'])}",
         f"Expenses (settlements): {rupee(a['exp'])} · other: {rupee(f['expenses'])}",

@@ -6,23 +6,34 @@ from .util import month_key, num, round2
 
 
 # ----------------------------------------------------------- price / margin
+T2 = "2T"  # 2T oil sold loose at the petrol nozzles; priced in the same logs as MS / HSD
+PRICE_KEY = {"MS": "ms", "HSD": "hsd", T2: "t2"}
+
+
+def _has(p, key):
+    return p.get(key) not in (None, "")
+
+
 class PriceBook:
-    """Effective selling price by date (falls back to the product's current price)."""
+    """Effective selling price by date (falls back to the product's current price).
+    Each product uses the latest dated row that has a value for it, so a row may set
+    only some products (e.g. just the 2T price)."""
 
     def __init__(self, price_log, products):
         self.log = sorted(price_log or [], key=lambda p: p.get("date", ""))
         self.fallback = {p.get("code"): num(p.get("price")) for p in (products or [])}
 
     def rate(self, d: str, prod: str) -> float:
+        key = PRICE_KEY.get(prod, "hsd")
         best = None
         for p in self.log:
-            if p.get("date", "") <= d:
-                best = p
-            else:
+            if p.get("date", "") > d:
                 break
+            if _has(p, key):
+                best = p
         if best is None:
             return self.fallback.get(prod, 0.0)
-        return num(best.get("ms" if prod == "MS" else "hsd"))
+        return num(best.get(key))
 
 
 class MarginBook:
@@ -32,15 +43,17 @@ class MarginBook:
         self.log = sorted(margin_log or [], key=lambda p: p.get("date", ""))
 
     def margin(self, d: str, prod: str) -> float:
-        if not self.log:
+        key = PRICE_KEY.get(prod, "hsd")
+        rows = [p for p in self.log if _has(p, key)]
+        if not rows:
             return 0.0
-        best = self.log[0]
-        for p in self.log:
+        best = rows[0]
+        for p in rows:
             if p.get("date", "") <= d:
                 best = p
             else:
                 break
-        return num(best.get("ms" if prod == "MS" else "hsd"))
+        return num(best.get(key))
 
 
 # -------------------------------------------------------------------- sales
@@ -55,13 +68,16 @@ def calc_sale(r: dict, pb: PriceBook) -> dict:
     net_amt = round2(amount - test_amt)
     oil = round2(num(r.get("oil")))  # engine oils sold in the same settlement (cash comes in too)
     rcv = round2(num(r.get("rcv")))  # customer repayments collected in cash during the shift
-    cash = round2(amount - (test_amt + digital + num(r.get("cr")) + num(r.get("exp"))) + oil + rcv)
+    t2 = round2(num(r.get("t2")))    # 2T oil (litres) sold at this nozzle
+    t2_amt = round2(t2 * pb.rate(r.get("date", ""), T2)) if t2 else 0.0
+    cash = round2(amount - (test_amt + digital + num(r.get("cr")) + num(r.get("exp"))) + oil + rcv + t2_amt)
     return dict(diff=diff, rate=rate, amount=amount, testAmt=test_amt, digital=digital,
-                netL=net_l, netAmt=net_amt, oil=oil, rcv=rcv, cash=cash)
+                netL=net_l, netAmt=net_amt, oil=oil, rcv=rcv, t2=t2, t2Amt=t2_amt, cash=cash)
 
 
 def agg_sales(rows, pb: PriceBook) -> dict:
     ms = hsd = ms_rs = hsd_rs = net = digital = cr = cash = gross = test_rs = exp = oil = rcv = 0.0
+    t2 = t2_rs = 0.0
     for r in rows:
         c = calc_sale(r, pb)
         if r.get("prod") == "MS":
@@ -70,22 +86,26 @@ def agg_sales(rows, pb: PriceBook) -> dict:
             hsd += c["netL"]; hsd_rs += c["netAmt"]
         net += c["netAmt"]; gross += c["amount"]; test_rs += c["testAmt"]; oil += c["oil"]; rcv += c["rcv"]
         digital += c["digital"]; cr += num(r.get("cr")); cash += c["cash"]; exp += num(r.get("exp"))
+        t2 += c["t2"]; t2_rs += c["t2Amt"]
     return dict(ms=round2(ms), hsd=round2(hsd), msRs=round2(ms_rs), hsdRs=round2(hsd_rs),
                 net=round2(net), gross=round2(gross), testRs=round2(test_rs),
                 digital=round2(digital), cr=round2(cr), cash=round2(cash), exp=round2(exp),
-                oil=round2(oil), rcv=round2(rcv))
+                oil=round2(oil), rcv=round2(rcv), t2=round2(t2), t2Rs=round2(t2_rs))
 
 
 def fuel_margin(rows, pb: PriceBook, mb: MarginBook) -> dict:
-    """Dealer margin earned = Σ net litres × margin effective on that day."""
-    ms = hsd = 0.0
+    """Dealer margin earned = Σ net litres × margin effective on that day (2T: litres × 2T margin)."""
+    ms = hsd = t2 = 0.0
     for r in rows:
-        nl = calc_sale(r, pb)["netL"]
+        c = calc_sale(r, pb)
+        d = r.get("date", "")
         if r.get("prod") == "MS":
-            ms += nl * mb.margin(r.get("date", ""), "MS")
+            ms += c["netL"] * mb.margin(d, "MS")
         else:
-            hsd += nl * mb.margin(r.get("date", ""), "HSD")
-    return dict(ms=round2(ms), hsd=round2(hsd))
+            hsd += c["netL"] * mb.margin(d, "HSD")
+        if c["t2"]:
+            t2 += c["t2"] * mb.margin(d, T2)
+    return dict(ms=round2(ms), hsd=round2(hsd), t2=round2(t2))
 
 
 def by_nozzle(rows, pb: PriceBook, nozzles):
@@ -126,7 +146,8 @@ def by_settlement(rows, pb: PriceBook):
             staff_id=lines[0].get("staff_id"),
             nozzles=", ".join(sorted({str(x.get("pump")) for x in lines})),
             ms=a["ms"], hsd=a["hsd"], net=a["net"], digital=a["digital"], cr=a["cr"],
-            exp=a["exp"], oil=a["oil"], rcv=a["rcv"], cash=a["cash"], lines=len(lines),
+            exp=a["exp"], oil=a["oil"], rcv=a["rcv"], t2=a["t2"], t2Rs=a["t2Rs"], cash=a["cash"],
+            lines=len(lines),
             linked=bool(lines[0].get("settlement_id"))))
     return sorted(out, key=lambda x: (x["date"], x["boy"] or ""), reverse=True)
 
@@ -286,6 +307,101 @@ def stock_recon(prod, stock_rows, purchases, sales_rows, pb):
     return out
 
 
+# ------------------------------------------------- tanks, daily dips, loads
+TALLY_OK_PCT = 0.5     # within ±0.5 % of meter sales → tallied
+TALLY_WARN_PCT = 1.0   # 0.5–1 % → minor; beyond → check
+
+
+def active_tanks(tanks, prod=None):
+    return sorted([t for t in tanks if t.get("status", "Active") != "Inactive"
+                   and (prod is None or t.get("product") == prod)],
+                  key=lambda t: (t.get("product") != "MS", str(t.get("name", ""))))
+
+
+def load_litres(load, prod) -> float:
+    """Litres of `prod` delivered by one tanker load (quantities are entered in KL)."""
+    return round2(num(load.get("ms_kl" if prod == "MS" else "hsd_kl")) * 1000)
+
+
+def dispensed(line) -> float:
+    """Meter litres of one nozzle line (closing − opening, testing included)."""
+    if line.get("close") in (None, "") or line.get("open") in (None, ""):
+        return 0.0
+    return round2(num(line.get("close")) - num(line.get("open")))
+
+
+def last_dips(dips, before: str):
+    """Latest dip of every tank strictly before `before` → {tank_id: dip_doc}."""
+    out = {}
+    for d in dips:
+        if d.get("date", "") < before and d.get("dip") not in (None, ""):
+            cur = out.get(d.get("tank_id"))
+            if cur is None or d["date"] > cur["date"]:
+                out[d["tank_id"]] = d
+    return out
+
+
+def tally_flag(var_pct, var_l=None):
+    if var_pct is None:
+        return "—" if not var_l else "🔴 Check"
+    a = abs(var_pct)
+    return "✅ Tallied" if a <= TALLY_OK_PCT else "🟡 Minor" if a <= TALLY_WARN_PCT else "🔴 Check"
+
+
+def tank_recon(prod, tanks, dips, loads, sales_rows):
+    """Day-by-day dip reconciliation of one product across all its active tanks.
+
+    A day counts only when every active tank of the product has a dip that day. Between two such
+    days:  dip sales = opening stock + loads received − closing stock  (from the tank dips)
+           meter sales = Σ (closing − opening reading) of that product's nozzles, testing included
+           variance = dip sales − meter sales  (+ = the tanks lost more than the meters show)
+    The first complete day is the baseline (no earlier stock to compare with).
+    """
+    ids = [t["id"] for t in active_tanks(tanks, prod)]
+    if not ids:
+        return []
+    by_date = defaultdict(dict)
+    for d in dips:
+        if d.get("tank_id") in ids and d.get("dip") not in (None, "") and d.get("date"):
+            by_date[d["date"]][d["tank_id"]] = num(d["dip"])
+    days = sorted(k for k, v in by_date.items() if all(i in v for i in ids))
+    out, prev = [], None
+    for day in days:
+        closing = round2(sum(by_date[day][i] for i in ids))
+        row = dict(date=day, product=prod, closing=closing, since=prev, baseline=prev is None,
+                   opening=None, receipts=0.0, loads=0, dipSales=None, meter=None, testing=None,
+                   netSales=None, varL=None, varPct=None)
+        if prev is not None:
+            opening = round2(sum(by_date[prev][i] for i in ids))
+            got = [l for l in loads if prev < l.get("date", "") <= day and load_litres(l, prod) > 0]
+            receipts = round2(sum(load_litres(l, prod) for l in got))
+            lines = [s for s in sales_rows if s.get("prod") == prod and prev < s.get("date", "") <= day]
+            meter = round2(sum(dispensed(s) for s in lines))
+            testing = round2(sum(num(s.get("test")) for s in lines))
+            dip_sales = round2(opening + receipts - closing)
+            var_l = round2(dip_sales - meter)
+            row.update(opening=opening, receipts=receipts, loads=len(got), dipSales=dip_sales, meter=meter,
+                       testing=testing, netSales=round2(meter - testing), varL=var_l,
+                       varPct=round2(var_l / meter * 100) if meter else None)
+        out.append(row)
+        prev = day
+    return out
+
+
+def load_summary(loads, mk=None):
+    """Month (or all) totals of tanker loads: count, by tanker size, KL per product, freight, value."""
+    rows = [l for l in loads if mk is None or month_key(l.get("date", "")) == mk]
+    sizes = defaultdict(int)
+    for l in rows:
+        sizes[num(l.get("tanker_kl"))] += 1
+    value = sum(num(l.get("ms_kl")) * 1000 * num(l.get("ms_rate")) +
+                num(l.get("hsd_kl")) * 1000 * num(l.get("hsd_rate")) for l in rows)
+    return dict(count=len(rows), sizes=dict(sorted(sizes.items())),
+                ms_kl=round2(sum(num(l.get("ms_kl")) for l in rows)),
+                hsd_kl=round2(sum(num(l.get("hsd_kl")) for l in rows)),
+                freight=round2(sum(num(l.get("freight")) for l in rows)), value=round2(value))
+
+
 # ---------------------------------------------------------------- cash/bank
 def cash_bank_rows(cash_rows, sales_rows, pb, oil_sales, oils, credit, expenses, opening_cash):
     rows = sorted(cash_rows, key=lambda r: r.get("date", ""))
@@ -295,7 +411,7 @@ def cash_bank_rows(cash_rows, sales_rows, pb, oil_sales, oils, credit, expenses,
         d = r.get("date")
         day_sales = agg_sales([s for s in sales_rows if s.get("date") == d], pb)
         fuel = day_sales["net"]
-        oil = round2(sum(oil_value(x, oils) for x in oil_sales if x.get("date") == d))
+        oil = round2(sum(oil_value(x, oils) for x in oil_sales if x.get("date") == d) + day_sales["t2Rs"])
         total = round2(fuel + oil)
         credit_given = round2(sum(num(x.get("given")) for x in credit if x.get("date") == d))
         digital = round2(sum(num(r.get(k)) for k in ("bpe", "ppe", "gpay", "ptm", "ong", "card")))

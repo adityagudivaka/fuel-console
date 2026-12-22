@@ -32,17 +32,17 @@ def render():
 
     oil_sales = db.list_docs("oil_sales", start, end)
     expenses = db.list_docs("expenses", start, end)
-    tanker = db.list_docs("tanker", start, end)
+    loads = db.list_docs("loads", start, end) + db.list_docs("tanker", start, end)
     oil_sales_m = round2(sum(calc.oil_value(x, m["oils"]) for x in oil_sales))
     fm = calc.fuel_margin(rows, pb, mb)
     oil_margin, oil_no_cost = calc.oil_margin(oil_sales, m["oils"])
-    gross_margin = round2(fm["ms"] + fm["hsd"] + oil_margin)
+    gross_margin = round2(fm["ms"] + fm["hsd"] + fm["t2"] + oil_margin)
     salaries = round2(sum(p["gross"] for p in calc.payroll(
         m["staff"], db.list_docs("attendance"), db.list_docs("advances"), m["payroll"], mk)))
     # Salary advances are part of gross salary already — don't count them twice as expenses.
     other_exp = round2(sum(num(e.get("amount")) for e in expenses
                            if e.get("category") != config.ADVANCE_CATEGORY))
-    freight = round2(sum(num(t.get("freight")) for t in tanker))
+    freight = round2(sum(num(t.get("freight")) for t in loads))
     total_costs = round2(salaries + other_exp + freight)
     net_profit = round2(gross_margin - total_costs)
 
@@ -68,11 +68,12 @@ def render():
     ui.kpis(kpi_rows)
 
     pl = [("Petrol — sales", agg["msRs"]), ("Diesel — sales", agg["hsdRs"]),
-          ("Engine oil — sales", oil_sales_m), ("TOTAL SALES", round2(agg["net"] + oil_sales_m)),
+          ("2T oil — sales", agg["t2Rs"]), ("Engine oil — sales", oil_sales_m),
+          ("TOTAL SALES", round2(agg["net"] + agg["t2Rs"] + oil_sales_m)),
           ("Petrol margin (dealer)", fm["ms"]), ("Diesel margin (dealer)", fm["hsd"]),
-          ("Oil margin", oil_margin), ("GROSS MARGIN", gross_margin),
+          ("2T margin", fm["t2"]), ("Oil margin", oil_margin), ("GROSS MARGIN", gross_margin),
           ("Salaries (payroll)", salaries), ("Other expenses", other_exp),
-          ("Freight (tanker)", freight), ("TOTAL COSTS", total_costs), ("NET PROFIT", net_profit)]
+          ("Freight (tanker loads)", freight), ("TOTAL COSTS", total_costs), ("NET PROFIT", net_profit)]
     pl_df = pd.DataFrame(pl, columns=["Line", "Amount ₹"])
     items_month = calc.by_nozzle(rows, pb, m["nozzles"])
     deb_all = sorted([c for c in csum if c["out"] > 0], key=lambda c: -c["out"])

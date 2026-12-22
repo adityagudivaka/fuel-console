@@ -58,6 +58,7 @@ button[kind="primary"],button[kind="primaryFormSubmit"],
 [data-testid="stBaseButton-primary"],[data-testid="stBaseButton-primaryFormSubmit"]{color:var(--afs-on-primary)!important;font-weight:650}
 button[kind="primary"] p,[data-testid="stBaseButton-primary"] p,
 [data-testid="stBaseButton-primaryFormSubmit"] p{color:var(--afs-on-primary)!important}
+button[kind^="primary"]:disabled,button[kind^="primary"]:disabled p{color:var(--afs-muted)!important;opacity:.85}
 .stButton>button,.stFormSubmitButton>button,.stDownloadButton>button{font-weight:600;min-height:2.2rem;padding:.25rem .8rem}
 /* brand bar */
 .afs-brand{display:flex;align-items:center;gap:12px;padding:8px 14px;margin:0 0 .4rem;border-radius:8px;

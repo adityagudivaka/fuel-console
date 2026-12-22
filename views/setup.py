@@ -117,7 +117,7 @@ def render():
                        "Login accounts and password hashes are never included.")
             cols = ["products", "nozzles", "staff", "customers", "oils", "compliance", "price_log", "fuel_margins",
                     "daily_sales", "credit", "oil_sales", "oil_purchases", "attendance", "advances", "fuel_stock",
-                    "fuel_purchases", "expenses", "tanker", "cash_bank"]
+                    "fuel_purchases", "expenses", "tanker", "cash_bank", "tanks", "tank_dips", "loads"]
             if st.button("Prepare backup file", key="bk_prep"):
                 dump = {c: db.list_docs(c) for c in cols}
                 dump["app_config"] = {n: db.get_config(n) for n in

@@ -131,6 +131,44 @@ def test_credit_and_cash():
     assert calc.cash_in_hand(cash, exp, 200) == 200 + 5000 - 300 - 1000
 
 
+def test_2t_oil_in_cash_and_margin():
+    pb = calc.PriceBook([{"date": "2026-03-01", "ms": 100, "hsd": 90, "t2": 200},
+                         {"date": "2026-03-05", "ms": 101, "hsd": 91}], PRODUCTS)  # no t2 → keeps 200
+    assert pb.rate("2026-03-06", "MS") == 101 and pb.rate("2026-03-06", "2T") == 200
+    line = {"date": "2026-03-06", "prod": "MS", "open": 0, "close": 10, "test": 0, "t2": 0.5}
+    c = calc.calc_sale(line, pb)
+    assert c["t2Amt"] == 100 and c["cash"] == 1010 + 100
+    mb = calc.MarginBook([{"date": "2026-01-01", "ms": 4, "hsd": 3},
+                          {"date": "2026-02-01", "ms": 4, "hsd": 3, "t2": 20}])
+    assert calc.fuel_margin([line], pb, mb) == {"ms": 40, "hsd": 0, "t2": 10}
+    assert calc.agg_sales([line], pb)["t2Rs"] == 100
+
+
+def test_tank_recon_multi_tank_with_load():
+    tanks = [{"id": "a", "name": "T1", "product": "MS"}, {"id": "b", "name": "T2", "product": "MS"},
+             {"id": "c", "name": "T3", "product": "HSD"}, {"id": "x", "name": "Old", "product": "MS",
+                                                            "status": "Inactive"}]
+    dips = [{"date": "2026-03-01", "tank_id": "a", "dip": 5000}, {"date": "2026-03-01", "tank_id": "b", "dip": 3000},
+            {"date": "2026-03-02", "tank_id": "a", "dip": 4000},  # T2 not dipped → day skipped
+            {"date": "2026-03-03", "tank_id": "a", "dip": 9000}, {"date": "2026-03-03", "tank_id": "b", "dip": 2000}]
+    loads = [{"date": "2026-03-02", "ms_kl": 10, "hsd_kl": 4}]
+    sales = [{"date": "2026-03-02", "prod": "MS", "open": 0, "close": 3000, "test": 5},
+             {"date": "2026-03-03", "prod": "MS", "open": 3000, "close": 6950, "test": 5},
+             {"date": "2026-03-03", "prod": "HSD", "open": 0, "close": 999}]
+    r = calc.tank_recon("MS", tanks, dips, loads, sales)
+    assert [x["date"] for x in r] == ["2026-03-01", "2026-03-03"] and r[0]["baseline"]
+    t = r[1]
+    assert (t["opening"], t["receipts"], t["closing"]) == (8000, 10000, 11000)
+    assert t["dipSales"] == 7000 and t["meter"] == 6950 and t["testing"] == 10
+    assert t["varL"] == 50 and t["varPct"] == round(50 / 6950 * 100, 2)
+    assert calc.tally_flag(t["varPct"]) == "🟡 Minor"
+    assert calc.last_dips(dips, "2026-03-03")["a"]["dip"] == 4000
+    s = calc.load_summary([{"date": "2026-03-02", "tanker_kl": 14, "ms_kl": 10, "hsd_kl": 4, "freight": 500,
+                            "ms_rate": 90}, {"date": "2026-03-09", "tanker_kl": 12, "hsd_kl": 12}], "2026-03")
+    assert s["count"] == 2 and s["sizes"] == {12: 1, 14: 1} and s["ms_kl"] == 10 and s["hsd_kl"] == 16
+    assert s["value"] == 900000 and s["freight"] == 500
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

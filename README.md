@@ -9,7 +9,7 @@ Pradyumna Petroleum Products and Pradyumna Filling Station. Each firm's data is 
   * **Manager**, **Pump Boy**: only the pages the admin allows.
 * **Pages**
   * Dashboard, Daily Summary (WhatsApp / e-mail), Daily Sales settlement.
-  * Prices & Margins, Stock & Recon, Purchases, Cash & Bank, Credit, Engine Oils, Expenses, Tanker.
+  * Prices & Margins, Stock & Recon (tanks, daily dips tally, tanker loads/purchase log), Cash & Bank, Credit, Engine Oils, Expenses.
   * Attendance & Payroll, Compliance, Setup (incl. logo and backup), Users, Access Control.
 * **Sessions:** stay signed in across a refresh (secure cookie session). **Excel / PDF export** on every report table.
 * **Themes:** dark (navy + sunset orange) and light (white + orange + dark blue), switchable per user.

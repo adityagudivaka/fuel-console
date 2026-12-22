@@ -39,8 +39,8 @@ Legend: `[ ]` button · `( )` choice · `▼` dropdown · `▓` chart · `🔒` 
 │  ⛽ Daily Sales  │                                                │
 │  💰 Prices&Margin│              page content                      │
 │  🛢 Stock&Recon  │                                                │
-│  🚚 Purchases    │                                                │
 │  💵 Cash & Bank  │                                                │
+│                  │                                                │
 │ LEDGERS …        │                                                │
 │ PEOPLE …         │                                                │
 │ CONFIGURATION    │                                                │
@@ -159,7 +159,10 @@ Auto-send runs at 21:00 IST from GitHub Actions (see README §6).
 ```
 Each sale uses the price **and** the margin effective on its own date.
 
-## 5. Standard ledger page (Stock, Purchases, Cash, Credit, Oils, Expenses, Tanker, Compliance)
+## 5. Standard ledger page (Cash, Credit, Oils, Expenses, Compliance)
+Stock & Recon has three tabs instead: **📏 Daily dips & tally** (grid of active tanks: previous dip → today's dip,
+live per-product tally card, history), **🚚 Loads (purchase log)** (month KPIs + load ledger with MS/HSD KL per tanker),
+and **🛢️ Tanks** (several tanks per product).
 ```
 [ KPI strip ]
 [➕ Add …]  → opens a bordered form INSIDE the page (no modal)

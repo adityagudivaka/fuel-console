@@ -211,10 +211,11 @@ def _new_settlement(m, user):
         if not sel:
             st.caption("Select the nozzles above to enter readings.")
         else:
-            w = [1.3, 1.2, 1.2, 0.9, 2.4]
+            w = [1.3, 1.2, 1.2, 0.9, 0.9, 2.4]
             h = st.columns(w)
-            for col, t in zip(h, ("Nozzle", "Opening", "Closing", "Testing L", "Result")):
+            for col, t in zip(h, ("Nozzle", "Opening", "Closing", "Testing L", "2T oil L", "Result")):
                 col.caption(t)
+        t2_rate = pb.rate(dstr, calc.T2)
         for p in sel:
             n = nz_by_pump[p]
             prod = n["product"]
@@ -233,21 +234,29 @@ def _new_settlement(m, user):
                                    label_visibility="collapsed")
             te = c[3].number_input("Testing", min_value=0.0, value=0.0, step=0.5, format="%.2f",
                                    key=f"te_{ver}_{dstr}_{p}", label_visibility="collapsed")
+            t2 = c[4].number_input("2T oil L", min_value=0.0, value=0.0, step=0.1, format="%.2f",
+                                   key=f"t2_{ver}_{dstr}_{p}", label_visibility="collapsed",
+                                   help=(f"2T oil sold at this nozzle, in litres · ₹{t2_rate:.2f}/L" if t2_rate
+                                         else "Set the 2T price in Fuel Prices & Margins first"))
+            t2_amt = round2(t2 * t2_rate)
+            t2_txt = f' · 2T <b>{rupee(t2_amt, 2)}</b>' if t2 else ""
             if rate <= 0:
-                c[4].warning(f"No {prod} price on {dstr} — add it in Fuel Prices.")
+                c[5].warning(f"No {prod} price on {dstr} — add it in Fuel Prices.")
             elif cl is None:
-                c[4].caption("Enter the closing reading")
+                c[5].caption("Enter the closing reading")
             elif cl < op:
-                c[4].error("Closing < opening")
+                c[5].error("Closing < opening")
             else:
                 diff = round2(cl - op)
                 net_l = round2(diff - te)
                 if net_l < 0:
-                    c[4].error("Testing > dispensed")
+                    c[5].error("Testing > dispensed")
                 else:
-                    c[4].markdown(f'<div class="afs-calc">{fmt(diff, 2)} L − test = <b>{fmt(net_l, 2)} L</b>'
-                                  f' · <b>{rupee(round2(net_l * rate), 2)}</b></div>', unsafe_allow_html=True)
-            lines.append(dict(pump=p, prod=prod, rate=rate, open=op, close=cl, test=te))
+                    c[5].markdown(f'<div class="afs-calc">{fmt(diff, 2)} L − test = <b>{fmt(net_l, 2)} L</b>'
+                                  f' · <b>{rupee(round2(net_l * rate), 2)}</b>{t2_txt}</div>',
+                                  unsafe_allow_html=True)
+            lines.append(dict(pump=p, prod=prod, rate=rate, open=op, close=cl, test=te, t2=round2(t2),
+                              t2_amt=t2_amt))
 
     # ---- 3..6 · money in / money out, side by side
     left, right = st.columns(2, gap="medium")
@@ -302,11 +311,13 @@ def _new_settlement(m, user):
         test_amt += l["test"] * l["rate"]
         net_amt += nl * l["rate"]
     digital = round2(bpe + ppe + ptm + ong)
-    cash = round2(gross - test_amt - digital - total_credit - exp_val + oil_val + rcv_cash)
+    t2_l = round2(sum(l["t2"] for l in lines))
+    t2_val = round2(sum(l["t2_amt"] for l in ready))
+    cash = round2(gross - test_amt - digital - total_credit - exp_val + oil_val + rcv_cash + t2_val)
     with st.container(border=True):
         ui.step(8, "Settlement summary")
         ui.summary_strip([("Petrol", f"{fmt(ms_l, 2)} L"), ("Diesel", f"{fmt(hsd_l, 2)} L"),
-                          ("Net fuel sale", rupee(net_amt)), ("+ Oils", rupee(oil_val)),
+                          ("Net fuel sale", rupee(net_amt)), ("+ 2T oil", rupee(t2_val)), ("+ Oils", rupee(oil_val)),
                           ("+ Cash repaid", rupee(rcv_cash)), ("− Digital", rupee(digital)),
                           ("− Credit", rupee(total_credit)), ("− Expenses", rupee(exp_val)),
                           ("Cash to hand over", rupee(cash), True)])
@@ -323,6 +334,8 @@ def _new_settlement(m, user):
                 problems.append(f"{l['pump']}: closing is lower than opening.")
             elif l["test"] > l["close"] - l["open"]:
                 problems.append(f"{l['pump']}: testing is more than litres dispensed.")
+        if t2_l > 0 and pb.rate(dstr, calc.T2) <= 0:
+            problems.append("2T oil entered but no 2T price is set — add it in Fuel Prices & Margins.")
         dup = [l["pump"] for l in lines if any(r.get("pump") == l["pump"] and r.get("date") == dstr for r in recent)]
         allow_dup = True
         if dup:
@@ -345,7 +358,7 @@ def _new_settlement(m, user):
             for i, l in enumerate(lines):
                 first = i == 0
                 doc = dict(date=dstr, boy=boy["name"], staff_id=boy["id"], pump=l["pump"], prod=l["prod"],
-                           open=l["open"], close=l["close"], test=l["test"], settlement_id=sid,
+                           open=l["open"], close=l["close"], test=l["test"], t2=l["t2"], settlement_id=sid,
                            entered_by=user["username"], carrier=first)
                 for k, v in (("bpe", bpe), ("ppe", ppe), ("ptm", ptm), ("ong", ong), ("exp", exp_val),
                              ("oexp", 0.0), ("cr", total_credit), ("ocr", other_cr), ("oil", oil_val),
@@ -393,6 +406,7 @@ def _records(m, user):
     ui.kpis([("Petrol litres", f"{fmt(agg['ms'], 2)} L", "", "ms"), ("Diesel litres", f"{fmt(agg['hsd'], 2)} L", "", "hsd"),
              ("Net sale", rupee(agg["net"]), ""), ("Digital", rupee(agg["digital"]), ""),
              ("Credit", rupee(agg["cr"]), ""), ("Oils", rupee(agg["oil"]), ""),
+             ("2T oil", rupee(agg["t2Rs"]), f"{fmt(agg['t2'], 2)} L"),
              ("Cash given", rupee(agg["cash"]), "", "good")])
 
     readonly = role == "pump_boy"
@@ -410,7 +424,7 @@ def _by_settlement(m, rows, pb, readonly):
     sett = calc.by_settlement(rows, pb)
     df = pd.DataFrame([{"Date": s["date"], "Pump boy": s["boy"], "Nozzles": s["nozzles"],
                         "MS L": s["ms"], "HSD L": s["hsd"], "Net ₹": s["net"], "Digital ₹": s["digital"],
-                        "Credit ₹": s["cr"], "Expenses ₹": s["exp"], "Oils ₹": s["oil"],
+                        "Credit ₹": s["cr"], "Expenses ₹": s["exp"], "Oils ₹": s["oil"], "2T ₹": s["t2Rs"],
                         "Repaid (cash) ₹": s.get("rcv", 0.0), "Cash ₹": s["cash"]}
                        for s in sett])
     ver = st.session_state.get("sett_ver", 0)
@@ -527,6 +541,7 @@ def _by_line(m, rows, pb):
         dict(key="open", label="Opening reading", type="number", step=0.01),
         dict(key="close", label="Closing reading", type="number", step=0.01),
         dict(key="test", label="Testing (L)", type="number", step=0.5),
+        dict(key="t2", label="2T oil sold (L)", type="number", step=0.1),
     ]
 
     def validate(v, _):
@@ -551,4 +566,5 @@ def _by_line(m, rows, pb):
                      ("Digital ₹", lambda r: calc.calc_sale(r, pb)["digital"], "money"),
                      ("Credit ₹", lambda r: num(r.get("cr")), "money"),
                      ("Oils ₹", lambda r: num(r.get("oil")), "money"),
+                     ("2T L", lambda r: num(r.get("t2")), "d2"),
                      ("Cash ₹", lambda r: calc.calc_sale(r, pb)["cash"], "money")])

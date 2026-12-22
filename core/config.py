@@ -21,9 +21,7 @@ PAGES = [
     dict(id="prices", label="Fuel Prices & Margins", icon="💰", group="Daily operations",
          sub="Selling-price log (changes often) and dealer-margin log (changes rarely)"),
     dict(id="stock", label="Fuel Stock & Recon", icon="🛢️", group="Daily operations",
-         sub="Wet-stock reconciliation — the audit core"),
-    dict(id="purchases", label="Fuel Purchases", icon="🚚", group="Daily operations",
-         sub="Tanker decantation log"),
+         sub="Tanks, daily dips tallied with sales, tanker loads (purchase log)"),
     dict(id="cash", label="Cash & Bank", icon="💵", group="Daily operations",
          sub="Daily collections, deposits and cash-in-hand"),
     dict(id="credit", label="Customer Credit", icon="📒", group="Ledgers",
@@ -32,8 +30,6 @@ PAGES = [
          sub="Inventory, stock purchases and sales"),
     dict(id="expenses", label="Expenses", icon="🧾", group="Ledgers",
          sub="Daily expense log by category"),
-    dict(id="tanker", label="Tanker Log", icon="🛻", group="Ledgers",
-         sub="Freight trips and cost"),
     dict(id="attendance", label="Attendance & Payroll", icon="🗓️", group="People & compliance",
          sub="Mark P / H / L, log advances → automatic payroll"),
     dict(id="compliance", label="Compliance", icon="🛡️", group="People & compliance",
@@ -59,8 +55,8 @@ PLATFORM_PAGE_BY_ID = {p["id"]: p for p in PLATFORM_PAGES}
 
 DEFAULT_PERMISSIONS = {
     "manager": {
-        "pages": ["dashboard", "summary", "sales", "prices", "stock", "purchases", "cash",
-                  "credit", "oils", "expenses", "tanker", "attendance", "compliance"],
+        "pages": ["dashboard", "summary", "sales", "prices", "stock", "cash",
+                  "credit", "oils", "expenses", "attendance", "compliance"],
         "can_delete": False,
     },
     "pump_boy": {"pages": ["sales"], "can_delete": False},

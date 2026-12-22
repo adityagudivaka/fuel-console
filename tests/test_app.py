@@ -128,7 +128,7 @@ def _seed_transactions(fake):
         oil_id, oil = _first(fake, fid, "oils")
         cust = cust or _first(fake, fid, "customers")[1]["name"]
         base = f"firms/{fid}"
-        fake.docs[f"{base}/price_log/p1"] = {"date": "2025-01-01", "ms": 101.5, "hsd": 92.3}
+        fake.docs[f"{base}/price_log/p1"] = {"date": "2025-01-01", "ms": 101.5, "hsd": 92.3, "t2": 200}
         sid = f"sid-{fid}"
         fake.docs[f"{base}/daily_sales/l1"] = {
             "date": today, "boy": staff["name"], "staff_id": staff_id, "pump": "M1 N1", "prod": "MS",
@@ -261,6 +261,7 @@ def test_settlement_save_then_edit_through_the_ui(world):
             op = at.number_input(key=w.key.replace("cl_", "op_", 1)).value
             w.set_value(op + 100)
             at.number_input(key=w.key.replace("cl_", "te_", 1)).set_value(5.0)
+            at.number_input(key=w.key.replace("cl_", "t2_", 1)).set_value(0.5)
     at.number_input(key="bpe_0").set_value(1000.0)
     at.number_input(key="ocr_0").set_value(250.0)
     at.run()
@@ -283,7 +284,7 @@ def test_settlement_save_then_edit_through_the_ui(world):
     assert len(carriers) == 1
     c = carriers[0]
     assert (c["bpe"], c["ocr"], c["cr"], c["exp"]) == (1000.0, 250.0, 250.0, 0.0)
-    assert all(v["test"] == 5.0 and v["close"] - v["open"] == 100 for _, v in new)
+    assert all(v["test"] == 5.0 and v["close"] - v["open"] == 100 and v["t2"] == 0.5 for _, v in new)
     att = world.docs.get(f"firms/aditya-fs/attendance/{c['date'][:7]}_{c['staff_id']}")
     assert att and att["marks"][str(int(c["date"][8:]))] == "P", "settlement marks the boy present"
 
@@ -315,3 +316,25 @@ def test_settlement_save_then_edit_through_the_ui(world):
     assert _ok(at) == []
     assert not any(v.get("settlement_id") == sid for k2, v in world.docs.items()
                    if k2.startswith("firms/aditya-fs/"))
+
+
+def test_stock_page_tanks_dips_and_loads(world):
+    from datetime import timedelta
+    base = "firms/aditya-fs"
+    t = util.today()
+    y, d0 = (t - timedelta(days=1)).isoformat(), (t - timedelta(days=2)).isoformat()
+    world.docs[f"{base}/tanks/t1"] = {"name": "T1", "product": "MS", "capacity": 20000, "status": "Active"}
+    world.docs[f"{base}/tanks/t2"] = {"name": "T2", "product": "MS", "capacity": 15000, "status": "Active"}
+    world.docs[f"{base}/tanks/t3"] = {"name": "T3", "product": "HSD", "capacity": 20000, "status": "Active"}
+    for tid, a, b in (("t1", 8000, 7000), ("t2", 5000, 14000), ("t3", 9000, 8900)):
+        world.docs[f"{base}/tank_dips/{d0}_{tid}"] = {"date": d0, "tank_id": tid, "dip": a}
+        world.docs[f"{base}/tank_dips/{y}_{tid}"] = {"date": y, "tank_id": tid, "dip": b}
+    world.docs[f"{base}/loads/ld1"] = {"date": y, "tanker_kl": 14, "ms_kl": 10, "hsd_kl": 4, "freight": 900}
+    db.clear_cache()
+    admin = _user("aditya", "admin", "aditya-fs")
+    at = _page(admin, "stock")
+    assert _ok(at) == []
+    tables = [df.value for df in at.dataframe]
+    ms_hist = next(x for x in tables if "Dip sales L" in x.columns and (x["Loads L"] == 10000).any())
+    row = ms_hist[ms_hist["Date"] == y].iloc[0]
+    assert row["Opening L"] == 13000 and row["Closing L"] == 21000 and row["Dip sales L"] == 2000

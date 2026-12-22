@@ -13,8 +13,9 @@ Firestore
 │       ├── products/{MS|HSD}   nozzles/   staff/   customers/   oils/   compliance/
 │       ├── price_log/          fuel_margins/
 │       ├── daily_sales/        credit/    oil_sales/   oil_purchases/
-│       ├── fuel_stock/         fuel_purchases/          cash_bank/
-│       ├── expenses/           tanker/    attendance/{YYYY-MM_staffId}   advances/
+│       ├── tanks/              tank_dips/{date_tankId}  loads/          cash_bank/
+│       ├── expenses/           attendance/{YYYY-MM_staffId}   advances/
+│       ├── fuel_stock/  fuel_purchases/  tanker/   ← legacy, read-only (shown in Stock & Recon)
 │       └── audit_log/                    ← firm activity trail
 ├── users/{username}                      ← all logins  (PLATFORM)
 ├── sessions/{sha256(token)}              ← "stay signed in" sessions  (PLATFORM)
@@ -74,7 +75,7 @@ Sessions are deleted on sign-out, password reset, user disable, firm suspend and
 * **settings** `{openingCash, oilMarginPct, payroll:{standardDays, otRate, hoursPerDay}}`
 * **expense_categories** `{items:[string]}`
 * **permissions** `{manager:{pages:[pageId], can_delete:bool}, pump_boy:{pages:[pageId], can_delete:bool}}`.
-  Page IDs: `dashboard summary sales prices stock purchases cash credit oils expenses tanker attendance compliance setup`.
+  Page IDs: `dashboard summary sales prices stock cash credit oils expenses attendance compliance setup`.
   `users` and `access` are admin-only and can never be delegated. The admin always has every page.
 * **branding** `{b64, mime:"image/png", w, h}`: the firm logo, re-encoded as PNG and downscaled to ≤256 px (≤2 MB upload).
 * **notify** `{emails:"a@x, b@y", phones:"+9198…", auto_email:bool, auto_whatsapp:bool}`: daily-summary recipients.
@@ -92,8 +93,8 @@ Sessions are deleted on sign-out, password reset, user disable, firm suspend and
 ## Rate logs (kept separate on purpose)
 | collection | fields | rule |
 |---|---|---|
-| price_log | date, ms, hsd | the rate for a sale is the latest row with `date ≤ sale date`; falls back to `products.price` |
-| fuel_margins | date, ms, hsd, note | the margin for a sale is the latest row with `date ≤ sale date`; before the first row, the earliest row |
+| price_log | date, ms, hsd, t2? | the rate for a sale is the latest row with `date ≤ sale date` that has that product's key (a row may leave `t2` blank); falls back to `products.price` |
+| fuel_margins | date, ms, hsd, t2?, note | the margin for a sale is the latest row with `date ≤ sale date` that has the key; before the first row, the earliest row |
 
 ## daily_sales: one doc per nozzle line of a settlement
 | field | type | notes |
@@ -103,6 +104,7 @@ Sessions are deleted on sign-out, password reset, user disable, firm suspend and
 | pump | string | `"M1 N1"` = dispenser + nozzle (drives the nozzle-wise dashboard) |
 | prod | string | `MS` / `HSD` |
 | open, close, test | number | readings and testing litres (`test ≤ close − open` is enforced) |
+| t2 | number | 2T oil litres sold at that nozzle (valued at the `price_log.t2` rate; adds to cash) |
 | settlement_id | string | groups the lines of one pump-boy shift |
 | carrier | bool | `true` on exactly one line per settlement, which holds the settlement-level money below |
 | bpe, ppe, ptm, ong | number | digital collections (carrier only) |
@@ -131,11 +133,18 @@ next line. Deleting the last line also deletes the linked credit and oil rows.
 | credit | date, customer, particulars, given, paid, mode, kind? (`repayment` for money received back; mode `Cash/UPI/NEFT/Cheque`), settlement_id? |
 | oil_sales | date, name, qty, value, settlement_id? |
 | oil_purchases | date, name, qty, value (valued at cost when set) |
-| fuel_stock | date, product, openingDip?, physicalDip?, remarks |
-| fuel_purchases | date, invoiceNo, product, invoiceQty, rate, dipBefore?, dipAfter?, received, density?, temp?, remarks |
+| tanks | name (unique), product `MS/HSD`, capacity (L), status `Active/Inactive`, remarks. Several tanks per product allowed; a tank with dips can only be made Inactive |
+| tank_dips/{date_tankId} | date, tank_id, product, dip_cm?, litres (today's closing dip) |
+| loads | date, invoiceNo, tanker_kl, vehicle, ms_kl, hsd_kl (compartments; `ms_kl + hsd_kl ≤ tanker_kl`), ms_rate?, hsd_rate?, freight, depot, remarks. This is the purchase log |
+| fuel_stock *(legacy)* | date, product, openingDip?, physicalDip?, remarks |
+| fuel_purchases *(legacy)* | date, invoiceNo, product, invoiceQty, rate, dipBefore?, dipAfter?, received, density?, temp?, remarks |
 | cash_bank | date, cashRecd, bpe, ppe, gpay, ptm, ong, card, adj, deposited |
 | expenses | date, category (incl. `Advance salary`, `Others` + reason), description, amount, mode `Cash/Bank/UPI/Pump cash`, paidTo, staff_id? (advance salary), settlement_id? (entered in Daily Sales → mode `Pump cash`) |
-| tanker | date, depot, product, qty, freight, vehicle, remarks |
+| tanker *(legacy)* | date, depot, product, qty, freight, vehicle, remarks |
+
+**Dip tally (per product):** a day is tallied only when every active tank of the product has a dip.
+`dip sales = Σ previous dips + loads received since − Σ today's dips`; `meter = Σ(close − open)` including testing;
+variance ≤ 0.5 % ✅, ≤ 1 % 🟡, otherwise 🔴.
 | attendance/{YYYY-MM_staffId} | month, staff_id, marks (P / H / L per day), ot, recovery, adv_deduct? / net_override? (manual payroll overrides; null = automatic) |
 | advances | date, staff_id, amount, kind `advance`/`repayment` (missing = advance), note?, expense_id? / settlement_id? (mirror of an `Advance salary` expense, id `adv-{expense_id}`) |
 
